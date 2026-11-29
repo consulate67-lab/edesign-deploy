@@ -489,19 +489,20 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
             note: 'Shopify compliance webhooks bu URI’ye POST + HMAC ile gelir.',
         });
     });
-    app.post('/api/shopify/webhooks/compliance', async (req, res) => {
-        // App Store otomatik kontrolü: geçersiz HMAC → 401; geçerli → 200.
-        // İmza yalnız Client Secret (SHOPIFY_API_SECRET) ile doğrulanır.
-        const hmac = req.get('X-Shopify-Hmac-Sha256') || '';
+    /**
+     * Mandatory compliance webhooks.
+     * App Store otomatik kontrolü (Kellan-Shopify / community): geçersiz HMAC → 400.
+     * Resmi privacy doc 401 der; checker pratikte 400 bekliyor.
+     */
+    const handleComplianceWebhook = async (req, res) => {
+        const hmac = req.get('X-Shopify-Hmac-Sha256') || req.get('X-Shopify-Hmac-SHA256') || '';
         const raw = req.rawBody;
         const secretForHmac = shopifyApiSecret;
-        if (!secretForHmac) {
-            console.error('[shopify] compliance webhook: SHOPIFY_API_SECRET eksik');
-            return res.status(401).send('Unauthorized');
+        if (!secretForHmac || !verifyShopifyWebhookHmac(raw, hmac, secretForHmac)) {
+            return res.status(400).send('Bad Request');
         }
-        if (!verifyShopifyWebhookHmac(raw, hmac, secretForHmac)) {
-            return res.status(401).send('Unauthorized');
-        }
+        // HMAC OK — hemen 200; DB işi checker timeout'una düşmesin.
+        res.status(200).send();
         const topic = String(req.get('X-Shopify-Topic') || req.query.topic || '').toLowerCase();
         let payload = req.body;
         if (Buffer.isBuffer(payload)) {
@@ -519,14 +520,14 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
                 await db.run('DELETE FROM shopify_pending_charges WHERE shop_domain = ?', [shopDomain]);
                 await db.run('DELETE FROM shopify_shops WHERE shop_domain = ?', [shopDomain]);
             }
-            // customers/data_request & customers/redact: müşteri PII saklamıyoruz; 200 yeterli.
-            res.status(200).send();
         } catch (e) {
-            console.error('[shopify] compliance webhook error:', e);
-            // HMAC doğruydu — Shopify yeniden denemesin diye yine 200.
-            res.status(200).send();
+            console.error('[shopify] compliance webhook persist error:', e);
         }
-    });
+    };
+    app.post('/api/shopify/webhooks/compliance', handleComplianceWebhook);
+    app.post('/api/shopify/webhooks/customers/data_request', handleComplianceWebhook);
+    app.post('/api/shopify/webhooks/customers/redact', handleComplianceWebhook);
+    app.post('/api/shopify/webhooks/shop/redact', handleComplianceWebhook);
 
     app.get('/api/shopify/health', (_req, res) => {
         res.json({

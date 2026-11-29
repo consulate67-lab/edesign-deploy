@@ -1,23 +1,34 @@
 # Learn more about configuring your app at https://shopify.dev/docs/apps/tools/cli/configuration
 
-name = "EdXDocu"
 client_id = "7db5905116a9ecef5aaee75cc0641f3e"
+name = "EdXDocu"
 application_url = "https://www.edxdocu.com/shopify"
 embedded = true
+
+[build]
+automatically_update_urls_on_dev = true
 
 [webhooks]
 api_version = "2026-10"
 
   [[webhooks.subscriptions]]
-  uri = "https://www.edxdocu.com/api/shopify/webhooks/compliance"
-  compliance_topics = [ "customers/data_request", "customers/redact", "shop/redact" ]
+  uri = "/api/shopify/webhooks/customers/data_request"
+  compliance_topics = [ "customers/data_request" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/api/shopify/webhooks/customers/redact"
+  compliance_topics = [ "customers/redact" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/api/shopify/webhooks/shop/redact"
+  compliance_topics = [ "shop/redact" ]
 
 [access_scopes]
 # Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
 scopes = "read_orders"
 
 [auth]
-redirect_urls = [ "https://www.edxdocu.com/shopify", "https://www.edxdocu.com/api/shopify/auth/callback" ]
-
-[build]
-automatically_update_urls_on_dev = true
+redirect_urls = [
+  "https://www.edxdocu.com/shopify",
+  "https://www.edxdocu.com/api/shopify/auth/callback"
+]
