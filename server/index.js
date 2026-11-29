@@ -116,7 +116,8 @@ app.use(cors({
 app.use(express.json({
     limit: '15mb',
     verify: (req, _res, buf) => {
-        if (req.originalUrl?.startsWith('/api/shopify/webhooks')) {
+        const path = String(req.originalUrl || req.url || '');
+        if (path.startsWith('/api/shopify/webhooks')) {
             req.rawBody = Buffer.from(buf);
         }
     },

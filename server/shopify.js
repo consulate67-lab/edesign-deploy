@@ -490,11 +490,17 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
         });
     });
     app.post('/api/shopify/webhooks/compliance', async (req, res) => {
+        // App Store otomatik kontrolü: geçersiz HMAC → 401; geçerli → 200.
+        // İmza yalnız Client Secret (SHOPIFY_API_SECRET) ile doğrulanır.
         const hmac = req.get('X-Shopify-Hmac-Sha256') || '';
         const raw = req.rawBody;
-        const secretForHmac = shopifyApiSecret || secret;
+        const secretForHmac = shopifyApiSecret;
+        if (!secretForHmac) {
+            console.error('[shopify] compliance webhook: SHOPIFY_API_SECRET eksik');
+            return res.status(401).send('Unauthorized');
+        }
         if (!verifyShopifyWebhookHmac(raw, hmac, secretForHmac)) {
-            return res.status(401).send('Invalid HMAC');
+            return res.status(401).send('Unauthorized');
         }
         const topic = String(req.get('X-Shopify-Topic') || req.query.topic || '').toLowerCase();
         let payload = req.body;
@@ -514,10 +520,11 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
                 await db.run('DELETE FROM shopify_shops WHERE shop_domain = ?', [shopDomain]);
             }
             // customers/data_request & customers/redact: müşteri PII saklamıyoruz; 200 yeterli.
-            res.status(200).json({ ok: true });
+            res.status(200).send();
         } catch (e) {
             console.error('[shopify] compliance webhook error:', e);
-            res.status(500).json({ error: 'Webhook işlenemedi.' });
+            // HMAC doğruydu — Shopify yeniden denemesin diye yine 200.
+            res.status(200).send();
         }
     });
 

@@ -6,7 +6,7 @@ application_url = "https://www.edxdocu.com/shopify"
 embedded = true
 
 [webhooks]
-api_version = "2027-01"
+api_version = "2026-10"
 
   [[webhooks.subscriptions]]
   uri = "https://www.edxdocu.com/api/shopify/webhooks/compliance"
