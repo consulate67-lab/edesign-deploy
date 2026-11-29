@@ -1121,14 +1121,18 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
         res.send(body);
     });
 
-    app.post('/api/shopify/ui/templates/:id/brand', requireUiSession, async (req, res) => {
+    // Marka önizleme / editör boot: oturum yeterli. Dosya indirme: entitlement şart.
+    app.post('/api/shopify/ui/templates/:id/brand', optionalShopifyIdToken, async (req, res) => {
         const id = await resolveGalleryId(req.params.id);
         if (!id) return res.status(400).json({ error: 'Geçersiz şablon id.' });
         req.shopDomain = uiShop(req);
         const { rows } = await db.pool.query(`${catalogSelect} AND g.id = $1`, [id]);
         if (!rows[0]) return res.status(404).json({ error: 'Şablon bulunamadı veya yayınlı değil.' });
-        const ok = await assertEntitledUi(req.shopDomain, id);
-        if (!ok) return res.status(402).json({ error: 'Bu şablon için önce satın alma adımını tamamlayın.' });
+        const wantDownload = req.query.download === '1' || !!req.body?.download;
+        if (wantDownload) {
+            const ok = await assertEntitledUi(req.shopDomain, id);
+            if (!ok) return res.status(402).json({ error: 'Bu şablon için önce satın alma adımını tamamlayın.' });
+        }
 
         const full = await db.get('SELECT xslt, name, accent FROM gallery_designs WHERE id = ?', [id]);
         if (!full?.xslt) return res.status(404).json({ error: 'XSLT yok.' });
@@ -1148,7 +1152,11 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
             return res.status(400).json({ error: 'logo_url http(s) veya data:image/... olmalı.' });
         }
 
-        const xslt = applyBrand(full.xslt, {
+        // Tam editörden gelen XSLT varsa onun üzerine marka uygula (galeri kopyasını ezme)
+        const baseXslt = (typeof req.body?.xslt === 'string' && req.body.xslt.trim())
+            ? req.body.xslt
+            : full.xslt;
+        const xslt = applyBrand(baseXslt, {
             logoUrl,
             companyName,
             accent,
@@ -1162,7 +1170,7 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
             accountName,
         });
         const filename = `${cleanText(full.name, 80) || 'template'}-${id}-branded.xslt`.replace(/[^\w.\-]+/gi, '_');
-        if (req.query.download === '1' || req.body?.download) {
+        if (wantDownload) {
             res.setHeader('Content-Type', 'application/xslt+xml; charset=utf-8');
             res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
             return res.send(xslt);
@@ -1174,6 +1182,79 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
             xslt,
             design_url: designUrl(site, id, rows[0].module_id),
         });
+    });
+
+    /**
+     * Tam editör / özelleştirme çıktısını indir.
+     * Body: { xslt, mode?: 'test'|'live', brand?: { logo_url, accent, ... } }
+     */
+    app.post('/api/shopify/ui/templates/:id/export', (req, res, next) => {
+        const testMode = String(req.body?.mode || req.query.mode || '').toLowerCase() === 'test';
+        return (testMode ? optionalShopifyIdToken : requireUiSession)(req, res, next);
+    }, async (req, res) => {
+        try {
+            const testMode = String(req.body?.mode || req.query.mode || '').toLowerCase() === 'test';
+            const id = await resolveGalleryId(req.params.id);
+            if (!id) return res.status(400).json({ error: 'Geçersiz şablon id.' });
+            req.shopDomain = uiShop(req);
+            const { rows } = await db.pool.query(`${catalogSelect} AND g.id = $1`, [id]);
+            const row = rows[0];
+            if (!row) return res.status(404).json({ error: 'Şablon bulunamadı veya yayınlı değil.' });
+            if (!testMode) {
+                const ok = await assertEntitledUi(req.shopDomain, id);
+                if (!ok) {
+                    return res.status(402).json({
+                        error: 'Bu şablon için önce testi onaylayıp satın alma adımını tamamlayın.',
+                        price_cents: row.price_cents,
+                        currency: 'USD',
+                    });
+                }
+            }
+            let xslt = typeof req.body?.xslt === 'string' ? req.body.xslt : '';
+            if (!xslt.trim()) {
+                const full = await db.get('SELECT xslt FROM gallery_designs WHERE id = ?', [id]);
+                xslt = full?.xslt || '';
+            }
+            if (!xslt.trim()) return res.status(400).json({ error: 'XSLT boş.' });
+
+            const brand = req.body?.brand && typeof req.body.brand === 'object' ? req.body.brand : null;
+            if (brand) {
+                const accent = optionalText(brand.accent, 32);
+                const logoUrl = optionalText(brand.logo_url, 600_000);
+                if (accent && !HEX_RE.test(accent)) {
+                    return res.status(400).json({ error: 'accent #RGB veya #RRGGBB olmalı.' });
+                }
+                if (logoUrl && !isUsableLogoSrc(logoUrl)) {
+                    return res.status(400).json({ error: 'logo_url http(s) veya data:image/... olmalı.' });
+                }
+                const meta = await db.get('SELECT accent FROM gallery_designs WHERE id = ?', [id]);
+                xslt = applyBrand(xslt, {
+                    logoUrl,
+                    companyName: optionalText(brand.company_name, 200),
+                    accent,
+                    previousAccent: meta?.accent || '',
+                    phone: optionalText(brand.phone, 64),
+                    email: optionalText(brand.email, 200),
+                    website: optionalText(brand.website, 300),
+                    address: optionalText(brand.address, 300),
+                    bankName: optionalText(brand.bank_name, 120),
+                    iban: optionalText(brand.iban, 34),
+                    accountName: optionalText(brand.account_name, 200),
+                });
+            }
+            if (testMode) xslt = applyTestWatermark(xslt);
+            const baseName = `${cleanText(row.name, 80) || 'template'}-${id}`.replace(/[^\w.\-ğüşıöçĞÜŞİÖÇ]+/gi, '_');
+            const filename = testMode ? `${baseName}-edited-test.xslt` : `${baseName}-edited.xslt`;
+            if (req.body?.download === false) {
+                return res.json({ ok: true, filename, xslt, mode: testMode ? 'test' : 'live' });
+            }
+            res.setHeader('Content-Type', 'application/xslt+xml; charset=utf-8');
+            res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+            res.setHeader('X-Edxdocu-Download-Mode', testMode ? 'test' : 'live');
+            res.send(xslt);
+        } catch (e) {
+            res.status(500).json({ error: e.message || 'Dışa aktarma başarısız.' });
+        }
     });
 
     async function assertEntitledUi(shopDomain, galleryId) {

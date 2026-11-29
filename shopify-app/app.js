@@ -451,6 +451,28 @@
     `).join('');
   }
 
+  function brandBodyFromForm(extra = {}) {
+    const payload = supplierPayload();
+    return {
+      ...payload,
+      address: [payload.address, state.form.city, state.form.zip].filter(Boolean).join(', '),
+      accent: state.form.accent,
+      logo_url: logoPayload(),
+      download: false,
+      ...extra,
+    };
+  }
+
+  /** Özelleştirme formunu (logo/renk/banka) XSLT’ye uygula — editör ve indirme ortak. */
+  async function applyBrandToXslt(baseXslt) {
+    const body = brandBodyFromForm({ xslt: baseXslt || undefined });
+    const data = await api(tplApi(state.selected.id, '/brand'), {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+    return data.xslt || baseXslt;
+  }
+
   async function openFullEditor() {
     if (!state.selected) return;
     state.fullEditor = true;
@@ -480,8 +502,18 @@
       } catch {
         designId = undefined;
       }
+      // Önce form markasını uygula (logo/renk/banka); sonra varsa önceki editör çalışması
+      let xslt = state.workingXslt || src.xslt || '';
+      if (!state.workingXslt && xslt) {
+        try {
+          xslt = await applyBrandToXslt(xslt);
+        } catch (brandErr) {
+          // Satın alma yoksa brand 402 — yine de ham şablonla editör açılsın
+          console.warn('[shopify] brand before editor', brandErr.message);
+        }
+      }
       const boot = {
-        xslt: state.workingXslt || src.xslt || '',
+        xslt,
         xml,
         moduleId: src.module_id || state.selected.module_id || 'fatura',
         name: src.name || state.selected.name || 'Shopify şablon',
@@ -654,6 +686,14 @@
           xml = patched.xml || state.workingXml;
         } catch {
           xml = state.workingXml;
+        }
+      }
+      // Form markasını önizlemeye yansıt (logo / renk / banka)
+      if (!state.workingXslt && xslt && (logoPayload() || state.form.accent || state.form.company_name)) {
+        try {
+          xslt = await applyBrandToXslt(xslt);
+        } catch {
+          /* entitlement / ağ — ham şablonla devam */
         }
       }
       state.previewHtml = transformPreview(xslt, xml);
@@ -859,6 +899,35 @@
     }
     try {
       showMsg(mode === 'test' ? 'Test dosyası indiriliyor…' : 'İndiriliyor…');
+      // Tam editör / özelleştirme çıktısı varsa onu indir (galeri orijinalini değil)
+      if (state.workingXslt) {
+        readCustomizeForm();
+        const auth = await idTokenHeader();
+        const res = await fetch(tplApi(state.selected.id, '/export'), {
+          method: 'POST',
+          headers: {
+            ...shopHeaders(),
+            ...auth,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            xslt: state.workingXslt,
+            mode: mode === 'test' ? 'test' : 'live',
+            brand: brandBodyFromForm(),
+          }),
+        });
+        if (!res.ok) {
+          const j = await res.json().catch(() => ({}));
+          throw new Error(j.error || res.statusText);
+        }
+        const blob = await res.blob();
+        const cd = res.headers.get('Content-Disposition') || '';
+        const named = /filename="([^"]+)"/.exec(cd)?.[1];
+        const suffix = mode === 'test' ? '-edited-test.xslt' : '-edited.xslt';
+        triggerDownload(blob, named || `${state.selected.name || 'template'}${suffix}`);
+        showMsg(mode === 'test' ? 'Editör çıktısı test indirildi.' : 'Editör çıktısı indirildi.', 'ok');
+        return;
+      }
       const url = new URL(tplApi(state.selected.id, '/download'), location.origin);
       if (state.shop) url.searchParams.set('shop', state.shop);
       if (mode === 'test') url.searchParams.set('mode', 'test');
@@ -886,16 +955,11 @@
     readCustomizeForm();
     try {
       showMsg('Markalı XSLT hazırlanıyor…');
-      const payload = supplierPayload();
       const data = await api(tplApi(state.selected.id, '/brand'), {
         method: 'POST',
-        body: JSON.stringify({
-          ...payload,
-          address: [payload.address, state.form.city, state.form.zip].filter(Boolean).join(', '),
-          accent: state.form.accent,
-          logo_url: logoPayload(),
-          download: false,
-        }),
+        body: JSON.stringify(brandBodyFromForm({
+          xslt: state.workingXslt || undefined,
+        })),
       });
       const blob = new Blob([data.xslt], { type: 'application/xslt+xml' });
       triggerDownload(blob, data.filename || 'branded.xslt');
