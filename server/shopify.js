@@ -53,6 +53,18 @@ const APP_DIR = path.join(__dirname, '..', 'shopify-app');
 const DEFAULT_PRICE_CENTS = Number(process.env.SHOPIFY_TEMPLATE_PRICE_CENTS || 4900);
 const HEX_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
+/** Node/undici Content-Disposition'da non-ASCII reddeder; ASCII + RFC 5987 filename*. */
+function attachmentDisposition(filename) {
+    const raw = String(filename || 'download').replace(/[/\\?%*:|"<>]+/g, '_').trim() || 'download';
+    const ascii = raw.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, '_') || 'download';
+    return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(raw)}`;
+}
+
+function downloadFilename(name, id, suffix = '.xslt') {
+    const base = `${cleanText(name, 80) || 'template'}-${id}`.replace(/[^\w.\-]+/gi, '_');
+    return `${base}${suffix}`;
+}
+
 /** Partner client ID (tarayıcıya verilebilir) + secret (yalnız sunucu). */
 function shopifyClientCreds() {
     const apiKey = (process.env.SHOPIFY_API_KEY || process.env.SHOPIFY_CLIENT_ID || '').trim();
@@ -1208,10 +1220,9 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
         }
         let body = full.xslt;
         if (testMode) body = applyTestWatermark(body);
-        const baseName = `${cleanText(full.name, 80) || 'template'}-${id}`.replace(/[^\w.\-ğüşıöçĞÜŞİÖÇ]+/gi, '_');
-        const filename = testMode ? `${baseName}-test.xslt` : `${baseName}.xslt`;
+        const filename = downloadFilename(full.name, id, testMode ? '-test.xslt' : '.xslt');
         res.setHeader('Content-Type', 'application/xslt+xml; charset=utf-8');
-        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+        res.setHeader('Content-Disposition', attachmentDisposition(filename));
         res.setHeader('X-Edxdocu-Download-Mode', testMode ? 'test' : 'live');
         res.send(body);
     });
@@ -1264,10 +1275,10 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
             iban,
             accountName,
         });
-        const filename = `${cleanText(full.name, 80) || 'template'}-${id}-branded.xslt`.replace(/[^\w.\-]+/gi, '_');
+        const filename = downloadFilename(full.name, id, '-branded.xslt');
         if (wantDownload) {
             res.setHeader('Content-Type', 'application/xslt+xml; charset=utf-8');
-            res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+            res.setHeader('Content-Disposition', attachmentDisposition(filename));
             return res.send(xslt);
         }
         res.json({
@@ -1338,13 +1349,12 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
                 });
             }
             if (testMode) xslt = applyTestWatermark(xslt);
-            const baseName = `${cleanText(row.name, 80) || 'template'}-${id}`.replace(/[^\w.\-ğüşıöçĞÜŞİÖÇ]+/gi, '_');
-            const filename = testMode ? `${baseName}-edited-test.xslt` : `${baseName}-edited.xslt`;
+            const filename = downloadFilename(row.name, id, testMode ? '-edited-test.xslt' : '-edited.xslt');
             if (req.body?.download === false) {
                 return res.json({ ok: true, filename, xslt, mode: testMode ? 'test' : 'live' });
             }
             res.setHeader('Content-Type', 'application/xslt+xml; charset=utf-8');
-            res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+            res.setHeader('Content-Disposition', attachmentDisposition(filename));
             res.setHeader('X-Edxdocu-Download-Mode', testMode ? 'test' : 'live');
             res.send(xslt);
         } catch (e) {
@@ -1427,9 +1437,9 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
             });
         }
 
-        const filename = `${cleanText(full.name, 80) || 'template'}-${id}.xslt`.replace(/[^\w.\-ğüşıöçĞÜŞİÖÇ]+/gi, '_');
+        const filename = downloadFilename(full.name, id, '.xslt');
         res.setHeader('Content-Type', 'application/xslt+xml; charset=utf-8');
-        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+        res.setHeader('Content-Disposition', attachmentDisposition(filename));
         res.send(full.xslt);
     });
 
@@ -1467,10 +1477,10 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
             iban: optionalText(req.body?.iban, 34),
             accountName: optionalText(req.body?.account_name, 200),
         });
-        const filename = `${cleanText(full.name, 80) || 'template'}-${id}-branded.xslt`.replace(/[^\w.\-]+/gi, '_');
+        const filename = downloadFilename(full.name, id, '-branded.xslt');
         if (req.query.download === '1' || req.body?.download) {
             res.setHeader('Content-Type', 'application/xslt+xml; charset=utf-8');
-            res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+            res.setHeader('Content-Disposition', attachmentDisposition(filename));
             return res.send(xslt);
         }
         res.json({
