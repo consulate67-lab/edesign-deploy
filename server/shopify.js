@@ -490,20 +490,28 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
         });
     });
     /**
-     * Mandatory compliance webhooks.
-     * App Store otomatik kontrolü (Kellan-Shopify / community): geçersiz HMAC → 400.
-     * Resmi privacy doc 401 der; checker pratikte 400 bekliyor.
+     * Mandatory compliance webhooks (App Store otomatik kontrol).
+     * Kellan-Shopify (2026-01): geçersiz HMAC → 401; geçerli → 201.
+     * (Bazı eski thread’lerde 400/200 denmiş; Distribution checker 401/201 bekliyor.)
      */
     const handleComplianceWebhook = async (req, res) => {
         const hmac = req.get('X-Shopify-Hmac-Sha256') || req.get('X-Shopify-Hmac-SHA256') || '';
         const raw = req.rawBody;
         const secretForHmac = shopifyApiSecret;
+        const topicHdr = String(req.get('X-Shopify-Topic') || '').toLowerCase();
+        console.log('[shopify] compliance hit', {
+            path: req.originalUrl,
+            topic: topicHdr,
+            hasHmac: Boolean(hmac),
+            rawLen: raw?.length ?? 0,
+            origin: req.get('Origin') || '',
+        });
         if (!secretForHmac || !verifyShopifyWebhookHmac(raw, hmac, secretForHmac)) {
-            return res.status(400).send('Bad Request');
+            return res.status(401).send('Unauthorized');
         }
-        // HMAC OK — hemen 200; DB işi checker timeout'una düşmesin.
-        res.status(200).send();
-        const topic = String(req.get('X-Shopify-Topic') || req.query.topic || '').toLowerCase();
+        // HMAC OK — hemen 201; DB işi checker timeout'una düşmesin.
+        res.status(201).send();
+        const topic = topicHdr || String(req.query.topic || '').toLowerCase();
         let payload = req.body;
         if (Buffer.isBuffer(payload)) {
             try { payload = JSON.parse(payload.toString('utf8')); } catch { payload = {}; }
@@ -528,6 +536,9 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
     app.post('/api/shopify/webhooks/customers/data_request', handleComplianceWebhook);
     app.post('/api/shopify/webhooks/customers/redact', handleComplianceWebhook);
     app.post('/api/shopify/webhooks/shop/redact', handleComplianceWebhook);
+    // Eski/tek URI abonelikleri için alias
+    app.post('/webhooks', handleComplianceWebhook);
+    app.post('/webhooks/compliance', handleComplianceWebhook);
 
     app.get('/api/shopify/health', (_req, res) => {
         res.json({
