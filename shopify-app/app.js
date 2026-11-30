@@ -619,7 +619,7 @@
           <article>
             <div class="n">3</div>
             <h3>Gerçek indir</h3>
-            <p>${billingOn ? 'Shopify ile ödeyin ($49). Sonra ham veya markalı (logo/renk) XSLT indirin — satın almadan gerçek dosya inmez.' : 'Satın alma sonrası ham veya markalı XSLT indirin.'}</p>
+            <p>${billingOn ? 'Shopify ile ödeyin ($49). Sonra son kaydettiğiniz XSLT’yi indirin — satın almadan gerçek dosya inmez.' : 'Satın alma sonrası son kaydettiğiniz XSLT’yi indirin.'}</p>
           </article>
         </div>
         <label class="approve-row">
@@ -631,8 +631,7 @@
           <div class="right">
             <button type="button" class="ghost" id="btn-dl-test">Test indir (ücretsiz)</button>
             <button type="button" class="ghost" id="btn-purchase" ${approved ? '' : 'disabled'}>${billingOn ? 'Satın al (Shopify $49)' : 'Satın al (test)'}</button>
-            <button type="button" class="ghost" id="btn-dl-raw" ${state.purchased ? '' : 'disabled'} title="${state.purchased ? '' : 'Önce satın alın'}">XSLT indir</button>
-            <button type="button" id="btn-dl-brand" ${state.purchased ? '' : 'disabled'} title="${state.purchased ? 'Logo/renk/unvan uygulanmış XSLT' : 'Önce satın alın'}">Markalı indir</button>
+            <button type="button" id="btn-dl-raw" ${state.purchased ? '' : 'disabled'} title="${state.purchased ? 'Son kaydedilen XSLT' : 'Önce satın alın'}">İndir</button>
           </div>
         </div>
       </section>
@@ -926,9 +925,8 @@
     }
     try {
       showMsg(mode === 'test' ? 'Test dosyası indiriliyor…' : 'İndiriliyor…');
-      // Tam editör / özelleştirme çıktısı varsa onu indir (galeri orijinalini değil)
+      // Son kaydedilen / editör çıktısı varsa onu indir (yeniden markalama yok)
       if (state.workingXslt) {
-        readCustomizeForm();
         const auth = await idTokenHeader();
         const res = await fetch(tplApi(state.selected.id, '/export'), {
           method: 'POST',
@@ -940,7 +938,6 @@
           body: JSON.stringify({
             xslt: state.workingXslt,
             mode: mode === 'test' ? 'test' : 'live',
-            brand: brandBodyFromForm(),
           }),
         });
         if (!res.ok) {
@@ -949,10 +946,12 @@
         }
         const blob = await res.blob();
         const cd = res.headers.get('Content-Disposition') || '';
-        const named = /filename="([^"]+)"/.exec(cd)?.[1];
+        const named = /filename="([^"]+)"/.exec(cd)?.[1]
+          || /filename\*=UTF-8''([^;]+)/i.exec(cd)?.[1];
         const suffix = mode === 'test' ? '-edited-test.xslt' : '-edited.xslt';
-        triggerDownload(blob, named || `${state.selected.name || 'template'}${suffix}`);
-        showMsg(mode === 'test' ? 'Editör çıktısı test indirildi.' : 'Editör çıktısı indirildi.', 'ok');
+        const fileName = named ? decodeURIComponent(named) : `${state.selected.name || 'template'}${suffix}`;
+        triggerDownload(blob, fileName);
+        showMsg(mode === 'test' ? 'Son kayıt test indirildi.' : 'Son kayıt indirildi.', 'ok');
         return;
       }
       const url = new URL(tplApi(state.selected.id, '/download'), location.origin);
@@ -968,45 +967,6 @@
       const suffix = mode === 'test' ? '-test.xslt' : '.xslt';
       triggerDownload(blob, `${state.selected.name || 'template'}${suffix}`);
       showMsg(mode === 'test' ? 'Test indirme başladı (watermark’lı).' : 'İndirme başladı.', 'ok');
-    } catch (e) {
-      showMsg(e.message, 'err');
-    }
-  }
-
-  async function downloadBrand() {
-    if (!state.selected) return;
-    // Markalı indir = logo/renk uygulanmış gerçek XSLT; satın alma şart
-    if (!state.purchased) {
-      showMsg('Markalı indirme için önce Shopify üzerinden satın alın.', 'err');
-      return;
-    }
-    readCustomizeForm();
-    try {
-      showMsg('Markalı XSLT hazırlanıyor…');
-      const auth = await idTokenHeader();
-      const res = await fetch(tplApi(state.selected.id, '/brand'), {
-        method: 'POST',
-        headers: {
-          ...shopHeaders(),
-          ...auth,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(brandBodyFromForm({
-          xslt: state.workingXslt || undefined,
-          download: true,
-        })),
-      });
-      if (!res.ok) {
-        const j = await res.json().catch(() => ({}));
-        throw new Error(j.error || res.statusText);
-      }
-      const blob = await res.blob();
-      const cd = res.headers.get('Content-Disposition') || '';
-      const named = /filename="([^"]+)"/.exec(cd)?.[1]
-        || /filename\*=UTF-8''([^;]+)/i.exec(cd)?.[1];
-      const fileName = named ? decodeURIComponent(named) : `${state.selected.name || 'template'}-branded.xslt`;
-      triggerDownload(blob, fileName);
-      showMsg('Markalı dosya indirildi.', 'ok');
     } catch (e) {
       showMsg(e.message, 'err');
     }
@@ -1247,7 +1207,6 @@
     $('btn-dl-test')?.addEventListener('click', () => downloadFile('test'));
     $('btn-purchase')?.addEventListener('click', () => purchase());
     $('btn-dl-raw')?.addEventListener('click', () => downloadFile('live'));
-    $('btn-dl-brand')?.addEventListener('click', () => downloadBrand());
   }
 
   function render() {
