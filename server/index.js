@@ -103,9 +103,15 @@ app.get('/api/designs/seal/:token/:file', async (req, res) => {
 
 // Middleware
 // Shopify webhook/otomasyon Origin gönderebilir; webhook yollarını CORS’tan muaf tut.
+const isShopifyWebhookPath = (path) =>
+    path.startsWith('/api/shopify/webhooks')
+    || path.startsWith('/shopify/api/shopify/webhooks')
+    || path === '/webhooks'
+    || path.startsWith('/webhooks/');
+
 app.use((req, res, next) => {
-    const path = String(req.originalUrl || req.url || '');
-    if (path.startsWith('/api/shopify/webhooks')) {
+    const path = String(req.originalUrl || req.url || '').split('?')[0];
+    if (isShopifyWebhookPath(path)) {
         res.setHeader('Access-Control-Allow-Origin', '*');
         if (req.method === 'OPTIONS') return res.sendStatus(204);
         return next();
@@ -121,7 +127,7 @@ app.use((req, res, next) => {
 });
 // Tasarımlar gömülü resimlerle (base64) birkaç MB olabilir.
 // Shopify webhook HMAC: ham gövdeyi her content-type için yakala.
-app.use('/api/shopify/webhooks', express.raw({ type: '*/*', limit: '1mb' }), (req, _res, next) => {
+const captureShopifyWebhookBody = (req, _res, next) => {
     if (Buffer.isBuffer(req.body)) {
         req.rawBody = req.body;
         const raw = req.body;
@@ -132,12 +138,15 @@ app.use('/api/shopify/webhooks', express.raw({ type: '*/*', limit: '1mb' }), (re
         }
     }
     next();
-});
+};
+app.use('/api/shopify/webhooks', express.raw({ type: '*/*', limit: '1mb' }), captureShopifyWebhookBody);
+app.use('/shopify/api/shopify/webhooks', express.raw({ type: '*/*', limit: '1mb' }), captureShopifyWebhookBody);
+app.use('/webhooks', express.raw({ type: '*/*', limit: '1mb' }), captureShopifyWebhookBody);
 app.use(express.json({
     limit: '15mb',
     verify: (req, _res, buf) => {
-        const path = String(req.originalUrl || req.url || '');
-        if (path.startsWith('/api/shopify/webhooks') && !req.rawBody) {
+        const path = String(req.originalUrl || req.url || '').split('?')[0];
+        if (isShopifyWebhookPath(path) && !req.rawBody) {
             req.rawBody = Buffer.from(buf);
         }
     },

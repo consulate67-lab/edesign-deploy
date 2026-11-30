@@ -1,4 +1,6 @@
 # Learn more about configuring your app at https://shopify.dev/docs/apps/tools/cli/configuration
+# NOT: application_url .../shopify ile bitiyor; relative webhook URI'leri
+# https://www.edxdocu.com/shopify/api/... (404) olur. Absolute URL kullan.
 
 client_id = "7db5905116a9ecef5aaee75cc0641f3e"
 name = "EdXDocu"
@@ -12,8 +14,16 @@ automatically_update_urls_on_dev = true
 api_version = "2026-10"
 
   [[webhooks.subscriptions]]
-  compliance_topics = [ "customers/data_request", "customers/redact", "shop/redact" ]
-  uri = "https://www.edxdocu.com/api/shopify/webhooks/compliance"
+  uri = "https://www.edxdocu.com/api/shopify/webhooks/customers/data_request"
+  compliance_topics = [ "customers/data_request" ]
+
+  [[webhooks.subscriptions]]
+  uri = "https://www.edxdocu.com/api/shopify/webhooks/customers/redact"
+  compliance_topics = [ "customers/redact" ]
+
+  [[webhooks.subscriptions]]
+  uri = "https://www.edxdocu.com/api/shopify/webhooks/shop/redact"
+  compliance_topics = [ "shop/redact" ]
 
 [access_scopes]
 # Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes

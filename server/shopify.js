@@ -491,26 +491,28 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
     });
     /**
      * Mandatory compliance webhooks (App Store otomatik kontrol).
-     * Kellan-Shopify (2026-01): geçersiz HMAC → 401; geçerli → 201.
-     * (Bazı eski thread’lerde 400/200 denmiş; Distribution checker 401/201 bekliyor.)
+     * Donal-Shopify / privacy docs: geçersiz HMAC → 401; geçerli → 200.
      */
     const handleComplianceWebhook = async (req, res) => {
         const hmac = req.get('X-Shopify-Hmac-Sha256') || req.get('X-Shopify-Hmac-SHA256') || '';
         const raw = req.rawBody;
         const secretForHmac = shopifyApiSecret;
         const topicHdr = String(req.get('X-Shopify-Topic') || '').toLowerCase();
+        const ok = Boolean(secretForHmac) && verifyShopifyWebhookHmac(raw, hmac, secretForHmac);
         console.log('[shopify] compliance hit', {
             path: req.originalUrl,
             topic: topicHdr,
             hasHmac: Boolean(hmac),
             rawLen: raw?.length ?? 0,
             origin: req.get('Origin') || '',
+            ua: String(req.get('user-agent') || '').slice(0, 80),
+            ok,
         });
-        if (!secretForHmac || !verifyShopifyWebhookHmac(raw, hmac, secretForHmac)) {
+        if (!ok) {
             return res.status(401).send('Unauthorized');
         }
-        // HMAC OK — hemen 201; DB işi checker timeout'una düşmesin.
-        res.status(201).send();
+        // HMAC OK — hemen 200; DB işi checker timeout'una düşmesin.
+        res.status(200).send();
         const topic = topicHdr || String(req.query.topic || '').toLowerCase();
         let payload = req.body;
         if (Buffer.isBuffer(payload)) {
@@ -536,7 +538,11 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
     app.post('/api/shopify/webhooks/customers/data_request', handleComplianceWebhook);
     app.post('/api/shopify/webhooks/customers/redact', handleComplianceWebhook);
     app.post('/api/shopify/webhooks/shop/redact', handleComplianceWebhook);
-    // Eski/tek URI abonelikleri için alias
+    // Relative URI + application_url=/shopify birleşince oluşan yanlış path (404 önleme)
+    app.post('/shopify/api/shopify/webhooks/compliance', handleComplianceWebhook);
+    app.post('/shopify/api/shopify/webhooks/customers/data_request', handleComplianceWebhook);
+    app.post('/shopify/api/shopify/webhooks/customers/redact', handleComplianceWebhook);
+    app.post('/shopify/api/shopify/webhooks/shop/redact', handleComplianceWebhook);
     app.post('/webhooks', handleComplianceWebhook);
     app.post('/webhooks/compliance', handleComplianceWebhook);
 
