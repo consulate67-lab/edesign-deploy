@@ -1122,9 +1122,14 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
             });
         } catch (e) {
             const msg = e.message || 'Billing başlatılamadı';
-            const hint = /billing|distribution|public|charge/i.test(msg)
-                ? ' Custom distribution Billing desteklemez; Public app + App Store gerekir.'
-                : '';
+            let hint = '';
+            if (/App Pricing|Managed Pricing|Shopify App Pricing/i.test(msg)) {
+                hint = ' Partner Dashboard → App → Distribution / Pricing → Manual Pricing seçin. Shopify App Pricing tek seferlik ($49/XSLT) charge desteklemez; Manual Pricing + Billing API gerekir.';
+            } else if (/custom distribution|distribution/i.test(msg)) {
+                hint = ' Custom distribution Billing desteklemez; Public app + App Store listing gerekir.';
+            } else if (/billing|charge/i.test(msg)) {
+                hint = ' Public app + Manual Pricing (Billing API) gerekir; App Pricing kapalı olmalı.';
+            }
             res.status(502).json({ error: msg + hint, billing_required: true });
         }
     });
