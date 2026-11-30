@@ -1,8 +1,7 @@
-# Learn more about configuring your app at https://shopify.dev/docs/apps/tools/cli/configuration
-# NOT: application_url .../shopify ile bitiyor; relative webhook URI'leri
-# https://www.edxdocu.com/shopify/api/... (404) olur. Absolute URL kullan.
+# Partners Distribution / App Store listing app (451566043137)
+# NOT: önceki client_id 7db590... farklı bir EdXDocu kopyasına aitti.
 
-client_id = "7db5905116a9ecef5aaee75cc0641f3e"
+client_id = "0ae9f421020b01bf5eeca0cb3cfe7857"
 name = "EdXDocu"
 application_url = "https://www.edxdocu.com/shopify"
 embedded = true
@@ -26,7 +25,6 @@ api_version = "2026-10"
   compliance_topics = [ "shop/redact" ]
 
 [access_scopes]
-# Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
 scopes = "read_orders"
 
 [auth]
