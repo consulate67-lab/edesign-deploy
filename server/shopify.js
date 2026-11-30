@@ -24,6 +24,7 @@ import {
     migrateToExpiringOfflineToken,
     refreshOfflineToken,
     getOneTimePurchaseStatus,
+    normalizeAppPurchaseGid,
 } from './shopify-billing.js';
 import {
     ensureReadyShopifyCatalog,
@@ -1154,13 +1155,14 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
     app.get('/api/shopify/ui/billing/confirm', requireUiSession, async (req, res) => {
         const shop = uiShop(req);
         const galleryId = parseId(req.query.gallery_id);
-        const chargeGid = cleanText(req.query.charge_gid || req.query.charge_id, 200);
+        // Shopify returnUrl'e sayısal charge_id ekler (GID değil)
+        const chargeRaw = cleanText(req.query.charge_gid || req.query.charge_id, 200);
         if (!shop || !galleryId) {
             return res.status(400).json({ error: 'shop ve gallery_id gerekli.' });
         }
 
         try {
-            let gid = chargeGid;
+            let gid = normalizeAppPurchaseGid(chargeRaw);
             if (!gid) {
                 const pending = await db.get(
                     `SELECT charge_gid FROM shopify_pending_charges
@@ -1168,7 +1170,17 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
                       ORDER BY created_at DESC LIMIT 1`,
                     [shop, galleryId]
                 );
-                gid = pending?.charge_gid;
+                gid = normalizeAppPurchaseGid(pending?.charge_gid);
+            } else if (chargeRaw && !/^gid:\/\//i.test(chargeRaw)) {
+                // Sayısal id ile pending satırını eşleştir
+                const pending = await db.get(
+                    `SELECT charge_gid FROM shopify_pending_charges
+                      WHERE shop_domain = ? AND gallery_id = ?
+                        AND (charge_gid = ? OR charge_gid LIKE ?)
+                      ORDER BY created_at DESC LIMIT 1`,
+                    [shop, galleryId, gid, `%/${String(chargeRaw).replace(/\D/g, '')}`]
+                );
+                if (pending?.charge_gid) gid = normalizeAppPurchaseGid(pending.charge_gid);
             }
             if (!gid) return res.status(404).json({ error: 'Bekleyen charge bulunamadı.' });
 
@@ -1182,8 +1194,8 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
 
             const status = await getOneTimePurchaseStatus({ shop, accessToken: token, chargeGid: gid });
             await db.run(
-                `UPDATE shopify_pending_charges SET status = ?, updated_at = NOW() WHERE charge_gid = ?`,
-                [status.status, gid]
+                `UPDATE shopify_pending_charges SET status = ?, updated_at = NOW() WHERE charge_gid = ? OR charge_gid = ?`,
+                [status.status, gid, status.chargeGid || gid]
             );
 
             if (status.status !== 'ACTIVE') {

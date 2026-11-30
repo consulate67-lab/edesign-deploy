@@ -163,15 +163,29 @@ export async function createOneTimePurchase({
     };
 }
 
+/** returnUrl'deki sayısal charge_id → GraphQL GID. */
+export function normalizeAppPurchaseGid(chargeIdOrGid) {
+    const raw = String(chargeIdOrGid || '').trim();
+    if (!raw) return '';
+    if (/^gid:\/\/shopify\/AppPurchaseOneTime\//i.test(raw)) return raw;
+    const digits = raw.replace(/\D/g, '');
+    if (digits) return `gid://shopify/AppPurchaseOneTime/${digits}`;
+    return raw;
+}
+
 export async function getOneTimePurchaseStatus({ shop, accessToken, chargeGid }) {
+    const id = normalizeAppPurchaseGid(chargeGid);
+    if (!id) {
+        throw new Error('Geçersiz charge id (boş).');
+    }
     const data = await adminGraphql({
         shop,
         accessToken,
         query: CHARGE_STATUS,
-        variables: { id: chargeGid },
+        variables: { id },
     });
     const node = data?.node;
-    if (!node?.id) return { status: 'MISSING', chargeGid };
+    if (!node?.id) return { status: 'MISSING', chargeGid: id };
     return {
         chargeGid: node.id,
         status: String(node.status || '').toUpperCase(),

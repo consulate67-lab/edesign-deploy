@@ -1015,13 +1015,18 @@
   }
 
   async function confirmBillingReturn() {
+    const billing = qs.get('billing');
     const chargeId = qs.get('charge_id') || qs.get('charge_gid');
     const galleryId = qs.get('gallery_id');
-    if (!chargeId || !galleryId) return;
+    // Shopify onay sonrası returnUrl'e sayısal charge_id ekler
+    if (billing !== 'return' && !chargeId) return;
+    if (!galleryId) return;
     try {
       setStep('download');
       showMsg('Ödeme onaylanıyor…');
-      const r = await api(`/api/shopify/ui/billing/confirm?charge_id=${encodeURIComponent(chargeId)}&gallery_id=${encodeURIComponent(galleryId)}`);
+      const params = new URLSearchParams({ gallery_id: galleryId });
+      if (chargeId) params.set('charge_id', chargeId);
+      const r = await api(`/api/shopify/ui/billing/confirm?${params}`);
       if (r.ok) {
         state.purchased = true;
         state.downloadApproved = true;
