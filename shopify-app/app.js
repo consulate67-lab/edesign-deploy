@@ -495,12 +495,12 @@
           /* keep working xml */
         }
       }
-      let designId;
+      let galleryId = state.selected.id;
       try {
         const ed = await api(tplApi(state.selected.id, '/editor-src'));
-        designId = ed.gallery_id;
+        if (ed.gallery_id) galleryId = ed.gallery_id;
       } catch {
-        designId = undefined;
+        /* selected.id yeterli */
       }
       // Önce form markasını uygula (logo/renk/banka); sonra varsa önceki editör çalışması
       let xslt = state.workingXslt || src.xslt || '';
@@ -517,7 +517,8 @@
         xml,
         moduleId: src.module_id || state.selected.module_id || 'fatura',
         name: src.name || state.selected.name || 'Shopify şablon',
-        designId,
+        galleryId,
+        // designId yok: site hesabı JWT’siz; Kaydet yerel taslak
       };
       sessionStorage.setItem('edx_shopify_editor', JSON.stringify(boot));
       state.editorUrl = `/shopify/editor/?t=${Date.now()}`;
@@ -566,6 +567,21 @@
       }
       state.workingXslt = data.work.xslt;
       if (data.work.xml) state.workingXml = data.work.xml;
+      return;
+    }
+    // Editör Onayla → Shopify Billing; uygulama sayfasından çıkılır
+    if (data.type === 'edx-shopify-editor-approve') {
+      if (data.work?.xslt) {
+        try {
+          sessionStorage.setItem('edx_shopify_editor_work', JSON.stringify(data.work));
+        } catch {
+          /* ignore */
+        }
+        state.workingXslt = data.work.xslt;
+        if (data.work.xml) state.workingXml = data.work.xml;
+      }
+      state.downloadApproved = true;
+      purchaseFromEditor(data.galleryId).catch((e) => showMsg(e.message || 'Ödeme başlatılamadı.', 'err'));
     }
   }
   window.addEventListener('message', onEditorMessage);
@@ -856,36 +872,47 @@
     return state.form.logo_data || state.form.logo_url || '';
   }
 
-  async function purchase() {
-    if (!state.selected) return;
-    if (!state.downloadApproved) {
-      showMsg('Önce testi onaylayın.', 'err');
+  async function purchaseFromEditor(galleryId) {
+    const id = galleryId || state.selected?.id;
+    if (!id) {
+      showMsg('Şablon seçili değil.', 'err');
       return;
     }
     if (!state.shop) {
       showMsg('Mağaza bilgisi yok. Uygulamayı Shopify içinden açın.', 'err');
       return;
     }
-    try {
-      showMsg('Satın alma başlatılıyor…');
-      const r = await api(tplApi(state.selected.id, '/purchase'), {
-        method: 'POST',
-        body: JSON.stringify({ shop: state.shop }),
-      });
-      if (r.already_entitled || r.stub) {
-        state.purchased = true;
-        showMsg(r.already_entitled ? 'Bu şablon için hak zaten açık.' : 'Test hakkı açıldı; indirebilirsiniz.', 'ok');
-        return;
-      }
-      if (r.confirmation_url) {
-        showMsg('Shopify ödeme onayına yönlendiriliyorsunuz…', 'ok');
-        const target = r.confirmation_url;
-        if (window.top && window.top !== window) window.top.location.href = target;
-        else location.href = target;
-        return;
-      }
+    showMsg('Shopify ödeme sayfasına yönlendiriliyorsunuz…');
+    const r = await api(tplApi(id, '/purchase'), {
+      method: 'POST',
+      body: JSON.stringify({ shop: state.shop }),
+    });
+    if (r.confirmation_url) {
+      const target = r.confirmation_url;
+      // Billing onayı Shopify’da; bizim sayfa ile ilişki bu noktada biter
+      if (window.top && window.top !== window) window.top.location.href = target;
+      else location.href = target;
+      return;
+    }
+    if (r.already_entitled || r.stub) {
       state.purchased = true;
-      showMsg('Satın alma tamam.', 'ok');
+      state.fullEditor = false;
+      setStep('download');
+      showMsg(r.already_entitled ? 'Bu şablon için hak zaten açık.' : 'Test hakkı açıldı; indirebilirsiniz.', 'ok');
+      return;
+    }
+    state.purchased = true;
+    showMsg('Satın alma tamam.', 'ok');
+  }
+
+  async function purchase() {
+    if (!state.selected) return;
+    if (!state.downloadApproved) {
+      showMsg('Önce testi onaylayın.', 'err');
+      return;
+    }
+    try {
+      await purchaseFromEditor(state.selected.id);
     } catch (e) {
       showMsg(e.message, 'err');
     }

@@ -6,6 +6,8 @@ import { useLocaleT } from '../i18n';
 
 interface ApproveDialogProps {
     defaultName: string;
+    /** Shopify: kredi yerine $49 Billing; credits: site paketi. */
+    billingMode?: 'credits' | 'shopify';
     onTestDownload: () => void;
     /** Hata fırlatırsa ekran açık kalır ve mesaj gösterilir. */
     onApprove: (name: string, taxId: string) => Promise<void>;
@@ -33,8 +35,9 @@ const PagePreview: React.FC<{ test: boolean }> = ({ test }) => (
 );
 
 /** Onay ekranı: tasarım onaylanınca TEST yazısız dosya indirilir, 1 tasarım hakkı düşer. */
-export const ApproveDialog: React.FC<ApproveDialogProps> = ({ defaultName, onTestDownload, onApprove, onBuy, onClose }) => {
+export const ApproveDialog: React.FC<ApproveDialogProps> = ({ defaultName, billingMode = 'credits', onTestDownload, onApprove, onBuy, onClose }) => {
     const { t } = useLocaleT();
+    const shopifyBilling = billingMode === 'shopify';
     const [name, setName] = useState(defaultName);
     const [taxInput, setTaxInput] = useState('');
     const [checked, setChecked] = useState(false);
@@ -44,15 +47,21 @@ export const ApproveDialog: React.FC<ApproveDialogProps> = ({ defaultName, onTes
     const [error, setError] = useState<string | null>(null);
 
     useEffect(() => {
+        if (shopifyBilling) return;
+        let cancelled = false;
         api.getMe()
             .then((me: { credits?: number; role?: string }) => {
+                if (cancelled) return;
                 setCredits(typeof me.credits === 'number' ? me.credits : null);
                 setIsAdmin(me.role === 'admin');
             })
-            .catch(() => setCredits(null));
-    }, []);
+            .catch(() => {
+                if (!cancelled) setCredits(null);
+            });
+        return () => { cancelled = true; };
+    }, [shopifyBilling]);
 
-    const noCredits = !isAdmin && credits !== null && credits <= 0;
+    const noCredits = !shopifyBilling && !isAdmin && credits !== null && credits <= 0;
     const taxId = normalizeLicenseId(taxInput);
     const taxValid = isValidLicenseId(taxId);
     const taxError = !taxId || taxValid ? null
@@ -97,7 +106,7 @@ export const ApproveDialog: React.FC<ApproveDialogProps> = ({ defaultName, onTes
 
                 <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: '#0f172a' }}>{t('editor.approve.title')}</h2>
                 <p style={{ margin: '6px 0 20px', fontSize: 13, color: '#5b6680', lineHeight: 1.5 }}>
-                    {t('editor.approve.intro')}
+                    {shopifyBilling ? t('editor.approve.shopifyIntro') : t('editor.approve.intro')}
                 </p>
 
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 18, marginBottom: 22 }}>
@@ -149,13 +158,19 @@ export const ApproveDialog: React.FC<ApproveDialogProps> = ({ defaultName, onTes
                     <li style={{ display: 'flex', gap: 8 }}>
                         <CheckCircle2 size={16} color="#10b981" style={{ flexShrink: 0 }} />
                         <span>
-                            {t('editor.approve.usesCredit')}
-                            {isAdmin ? ` (${t('editor.approve.adminFree')})` : credits !== null ? ` · ${t('editor.approve.creditsLeft', { credits })}` : ''}
+                            {shopifyBilling
+                                ? t('editor.approve.shopifyPrice')
+                                : (
+                                    <>
+                                        {t('editor.approve.usesCredit')}
+                                        {isAdmin ? ` (${t('editor.approve.adminFree')})` : credits !== null ? ` · ${t('editor.approve.creditsLeft', { credits })}` : ''}
+                                    </>
+                                )}
                         </span>
                     </li>
                     <li style={{ display: 'flex', gap: 8 }}>
                         <CheckCircle2 size={16} color="#10b981" style={{ flexShrink: 0 }} />
-                        <span>{t('editor.approve.savedNote')}</span>
+                        <span>{shopifyBilling ? t('editor.approve.shopifySavedNote') : t('editor.approve.savedNote')}</span>
                     </li>
                     <li data-approve-lock-note style={{ display: 'flex', gap: 8, color: '#dc2626', fontWeight: 600 }}>
                         <Lock size={16} color="#dc2626" style={{ flexShrink: 0 }} />
@@ -232,7 +247,7 @@ export const ApproveDialog: React.FC<ApproveDialogProps> = ({ defaultName, onTes
                         }}
                     >
                         {busy ? <Loader2 size={15} className="spin" /> : <CheckCircle2 size={15} />}
-                        {t('editor.approve.confirm')}
+                        {shopifyBilling ? t('editor.approve.shopifyConfirm') : t('editor.approve.confirm')}
                     </button>
                 </div>
             </div>

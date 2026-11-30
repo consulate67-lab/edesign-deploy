@@ -21,6 +21,8 @@ import { cleanText, optionalText, parseId } from './util.js';
 import {
     createOneTimePurchase,
     exchangeOfflineToken,
+    migrateToExpiringOfflineToken,
+    refreshOfflineToken,
     getOneTimePurchaseStatus,
 } from './shopify-billing.js';
 import {
@@ -48,7 +50,7 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const APP_DIR = path.join(__dirname, '..', 'shopify-app');
 
-const DEFAULT_PRICE_CENTS = Number(process.env.SHOPIFY_TEMPLATE_PRICE_CENTS || 1499);
+const DEFAULT_PRICE_CENTS = Number(process.env.SHOPIFY_TEMPLATE_PRICE_CENTS || 4900);
 const HEX_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
 /** Partner client ID (tarayıcıya verilebilir) + secret (yalnız sunucu). */
@@ -62,7 +64,7 @@ export async function createShopifySchema(client) {
     await client.query(`
         CREATE TABLE IF NOT EXISTS shopify_listings (
             gallery_id     INTEGER PRIMARY KEY REFERENCES gallery_designs(id) ON DELETE CASCADE,
-            price_cents    INTEGER NOT NULL DEFAULT 1499 CHECK (price_cents >= 0),
+            price_cents    INTEGER NOT NULL DEFAULT 4900 CHECK (price_cents >= 0),
             countries      TEXT[] NOT NULL DEFAULT ARRAY['TR']::text[],
             active         BOOLEAN NOT NULL DEFAULT TRUE,
             created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -75,13 +77,20 @@ export async function createShopifySchema(client) {
             shop_domain    TEXT NOT NULL UNIQUE,
             edx_user_id    INTEGER REFERENCES users(id) ON DELETE SET NULL,
             access_token   TEXT,
+            refresh_token  TEXT,
+            token_expires_at TIMESTAMPTZ,
             scope          TEXT,
             installed_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             updated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
     `);
     await client.query(`ALTER TABLE shopify_shops ADD COLUMN IF NOT EXISTS access_token TEXT`);
+    await client.query(`ALTER TABLE shopify_shops ADD COLUMN IF NOT EXISTS refresh_token TEXT`);
+    await client.query(`ALTER TABLE shopify_shops ADD COLUMN IF NOT EXISTS token_expires_at TIMESTAMPTZ`);
     await client.query(`ALTER TABLE shopify_shops ADD COLUMN IF NOT EXISTS scope TEXT`);
+    await client.query(`ALTER TABLE shopify_listings ALTER COLUMN price_cents SET DEFAULT 4900`);
+    // Eski varsayılan (14.99) → 49 USD
+    await client.query(`UPDATE shopify_listings SET price_cents = 4900, updated_at = NOW() WHERE price_cents = 1499`);
     await client.query(`
         CREATE TABLE IF NOT EXISTS shopify_entitlements (
             id             SERIAL PRIMARY KEY,
@@ -367,29 +376,47 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
     // Arka planda doldur; ilk katalog isteği de await eder.
     ensureCatalog().catch(() => {});
 
-    async function upsertShopToken(shop, accessToken, scope) {
+    async function upsertShopToken(shop, accessToken, scope, { refreshToken, expiresIn } = {}) {
+        const expiresAt = expiresIn
+            ? new Date(Date.now() + Math.max(60, Number(expiresIn) - 120) * 1000).toISOString()
+            : null;
         await db.run(
-            `INSERT INTO shopify_shops (shop_domain, access_token, scope, updated_at)
-             VALUES (?, ?, ?, NOW())
+            `INSERT INTO shopify_shops (shop_domain, access_token, refresh_token, token_expires_at, scope, updated_at)
+             VALUES (?, ?, ?, ?, ?, NOW())
              ON CONFLICT (shop_domain) DO UPDATE SET
                access_token = COALESCE(EXCLUDED.access_token, shopify_shops.access_token),
+               refresh_token = COALESCE(EXCLUDED.refresh_token, shopify_shops.refresh_token),
+               token_expires_at = COALESCE(EXCLUDED.token_expires_at, shopify_shops.token_expires_at),
                scope = COALESCE(EXCLUDED.scope, shopify_shops.scope),
                updated_at = NOW()`,
-            [shop, accessToken || null, scope || null]
+            [shop, accessToken || null, refreshToken || null, expiresAt, scope || null]
+        );
+    }
+
+    async function getShopTokenRow(shop) {
+        return db.get(
+            'SELECT access_token, refresh_token, token_expires_at, scope FROM shopify_shops WHERE shop_domain = ?',
+            [shop]
         );
     }
 
     async function getShopAccessToken(shop) {
-        const row = await db.get('SELECT access_token FROM shopify_shops WHERE shop_domain = ?', [shop]);
+        const row = await getShopTokenRow(shop);
         return row?.access_token || null;
     }
 
     async function clearShopAccessToken(shop) {
         if (!shop) return;
         await db.run(
-            `UPDATE shopify_shops SET access_token = NULL, scope = NULL, updated_at = NOW() WHERE shop_domain = ?`,
+            `UPDATE shopify_shops SET access_token = NULL, refresh_token = NULL, token_expires_at = NULL, scope = NULL, updated_at = NOW() WHERE shop_domain = ?`,
             [shop]
         );
+    }
+
+    function tokenStillValid(row) {
+        if (!row?.access_token) return false;
+        if (!row.token_expires_at) return false; // non-expiring — Admin API artık kabul etmiyor
+        return new Date(row.token_expires_at).getTime() > Date.now();
     }
 
     function shopInstallUrl(_shop) {
@@ -409,12 +436,54 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
         return raw || 'Shopify kimlik doğrulama hatası.';
     }
 
+    async function persistExchanged(shop, exchanged) {
+        await upsertShopToken(shop, exchanged.accessToken, exchanged.scope, {
+            refreshToken: exchanged.refreshToken,
+            expiresIn: exchanged.expiresIn,
+        });
+        return exchanged.accessToken;
+    }
+
     async function ensureOfflineToken(req, shop, { refresh = false } = {}) {
         const hdr = String(req.headers.authorization || '');
         const sessionToken = hdr.startsWith('Bearer ') ? hdr.slice(7).trim() : '';
-        const cached = refresh ? null : await getShopAccessToken(shop);
+        const row = refresh ? null : await getShopTokenRow(shop);
 
-        // Oturum varken her zaman token exchange dene — DB’de eski app’ten kalmış token olabilir
+        if (!refresh && tokenStillValid(row)) {
+            return row.access_token;
+        }
+
+        // Süresi dolmuş ama refresh_token varsa yenile (oturum gerekmez)
+        if (!refresh && row?.refresh_token && shopifyApiKey && shopifyApiSecret) {
+            try {
+                const renewed = await refreshOfflineToken({
+                    shop,
+                    refreshToken: row.refresh_token,
+                    apiKey: shopifyApiKey,
+                    apiSecret: shopifyApiSecret,
+                });
+                return persistExchanged(shop, renewed);
+            } catch (e) {
+                console.warn('[shopify] refresh_token başarısız:', e.message || e);
+            }
+        }
+
+        // Eski non-expiring token → expiring’e migrate
+        if (!refresh && row?.access_token && !row.refresh_token && shopifyApiKey && shopifyApiSecret) {
+            try {
+                const migrated = await migrateToExpiringOfflineToken({
+                    shop,
+                    offlineToken: row.access_token,
+                    apiKey: shopifyApiKey,
+                    apiSecret: shopifyApiSecret,
+                });
+                return persistExchanged(shop, migrated);
+            } catch (e) {
+                console.warn('[shopify] non-expiring migrate başarısız:', e.message || e);
+            }
+        }
+
+        // Oturum id_token ile yeni expiring offline token
         if (sessionToken && shopifyApiKey && shopifyApiSecret) {
             try {
                 const exchanged = await exchangeOfflineToken({
@@ -423,19 +492,20 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
                     apiKey: shopifyApiKey,
                     apiSecret: shopifyApiSecret,
                 });
-                await upsertShopToken(shop, exchanged.accessToken, exchanged.scope);
-                return exchanged.accessToken;
+                return persistExchanged(shop, exchanged);
             } catch (e) {
                 const msg = String(e.message || e);
                 if (/not installed/i.test(msg)) {
                     await clearShopAccessToken(shop);
                 }
-                if (cached && !/not installed/i.test(msg)) return cached;
+                if (row?.access_token && tokenStillValid(row) && !/not installed/i.test(msg)) {
+                    return row.access_token;
+                }
                 throw new Error(humanizeShopifyAuthError(msg, shop));
             }
         }
 
-        if (cached) return cached;
+        if (row?.access_token && tokenStillValid(row)) return row.access_token;
         if (!shopifyApiKey || !shopifyApiSecret) {
             throw new Error('SHOPIFY_API_KEY / SHOPIFY_API_SECRET tanımlı değil.');
         }

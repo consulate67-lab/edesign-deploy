@@ -1,6 +1,7 @@
 /**
  * Shopify gömülü app içindeki tasarım editörü — aynı XSLTEditor bileşeni.
  * Ana pazarlama sitesini açmaz; /shopify/editor/ altında çalışır.
+ * Kaydet / Test İndir ücretsiz; Onayla → üst çerçeve Shopify Billing ($49).
  */
 import { StrictMode, useCallback, useMemo } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -14,7 +15,10 @@ type Boot = {
   xml?: string;
   moduleId?: string;
   name?: string;
+  /** Kullanıcı hesabındaki tasarım id — Shopify’da kullanılmaz. */
   designId?: number;
+  /** Galeri şablon id (Billing charge). */
+  galleryId?: number;
 };
 
 function readBoot(): Boot {
@@ -52,6 +56,39 @@ function ShopifyEmbedEditor() {
     }
   }, []);
 
+  const onShopifyApprove = useCallback(async (payload: {
+    name: string;
+    taxId?: string;
+    galleryId?: number;
+    xslt: string;
+    xml: string;
+    moduleId: string;
+  }) => {
+    const work = {
+      moduleId: payload.moduleId,
+      xslt: payload.xslt,
+      xml: payload.xml,
+      designId: boot.galleryId || payload.galleryId,
+      name: payload.name,
+      taxId: payload.taxId,
+    };
+    try {
+      sessionStorage.setItem('edx_shopify_editor_work', JSON.stringify(work));
+    } catch {
+      /* ignore */
+    }
+    window.parent?.postMessage(
+      {
+        type: 'edx-shopify-editor-approve',
+        work,
+        galleryId: payload.galleryId || boot.galleryId,
+        name: payload.name,
+        taxId: payload.taxId,
+      },
+      window.location.origin,
+    );
+  }, [boot.galleryId]);
+
   return (
     <div style={{ height: '100%', minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
       <XSLTEditor
@@ -59,8 +96,10 @@ function ShopifyEmbedEditor() {
         initialXslt={boot.xslt}
         initialXml={boot.xml}
         docName={boot.name || 'Shopify şablon'}
-        initialDesignId={boot.designId}
+        channel="shopify"
+        galleryId={boot.galleryId}
         onWorkChange={onWorkChange}
+        onShopifyApprove={onShopifyApprove}
         onBack={onBack}
       />
     </div>

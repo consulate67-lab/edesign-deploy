@@ -1,5 +1,5 @@
 /**
- * Shopify one-time Billing + offline token exchange.
+ * Shopify one-time Billing + offline token exchange (expiring offline tokens).
  * Public app + Admin access token gerekir; Custom distribution Billing API kullanamaz.
  */
 export const SHOPIFY_API_VERSION = process.env.SHOPIFY_API_VERSION || '2025-01';
@@ -11,29 +11,79 @@ export function shopifyHost(shopDomain) {
     return `${s.replace(/\/$/, '')}.myshopify.com`;
 }
 
-export async function exchangeOfflineToken({ shop, sessionToken, apiKey, apiSecret }) {
-    const host = shopifyHost(shop);
-    const res = await fetch(`https://${host}/admin/oauth/access_token`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({
-            client_id: apiKey,
-            client_secret: apiSecret,
-            grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange',
-            subject_token: sessionToken,
-            subject_token_type: 'urn:ietf:params:oauth:token-type:id_token',
-            requested_token_type: 'urn:shopify:params:oauth:token-type:offline-access-token',
-        }),
-    });
-    const data = await res.json().catch(() => ({}));
+function parseTokenResponse(data, res) {
     if (!res.ok || !data.access_token) {
         const msg = data.error_description || data.error || res.statusText || 'Token exchange başarısız';
         throw new Error(msg);
     }
+    const expiresIn = Number(data.expires_in) || 0;
     return {
         accessToken: data.access_token,
         scope: data.scope || '',
+        refreshToken: data.refresh_token || '',
+        expiresIn,
+        refreshTokenExpiresIn: Number(data.refresh_token_expires_in) || 0,
     };
+}
+
+/** Session (id_token) → expiring offline access token. */
+export async function exchangeOfflineToken({ shop, sessionToken, apiKey, apiSecret }) {
+    const host = shopifyHost(shop);
+    const body = new URLSearchParams({
+        client_id: apiKey,
+        client_secret: apiSecret,
+        grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange',
+        subject_token: sessionToken,
+        subject_token_type: 'urn:ietf:params:oauth:token-type:id_token',
+        requested_token_type: 'urn:shopify:params:oauth:token-type:offline-access-token',
+        expiring: '1',
+    });
+    const res = await fetch(`https://${host}/admin/oauth/access_token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+        body,
+    });
+    const data = await res.json().catch(() => ({}));
+    return parseTokenResponse(data, res);
+}
+
+/** Mevcut non-expiring offline token → expiring pair (kalıcı migrasyon). */
+export async function migrateToExpiringOfflineToken({ shop, offlineToken, apiKey, apiSecret }) {
+    const host = shopifyHost(shop);
+    const body = new URLSearchParams({
+        client_id: apiKey,
+        client_secret: apiSecret,
+        grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange',
+        subject_token: offlineToken,
+        subject_token_type: 'urn:shopify:params:oauth:token-type:offline-access-token',
+        requested_token_type: 'urn:shopify:params:oauth:token-type:offline-access-token',
+        expiring: '1',
+    });
+    const res = await fetch(`https://${host}/admin/oauth/access_token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+        body,
+    });
+    const data = await res.json().catch(() => ({}));
+    return parseTokenResponse(data, res);
+}
+
+/** Refresh token ile yeni expiring offline access token. */
+export async function refreshOfflineToken({ shop, refreshToken, apiKey, apiSecret }) {
+    const host = shopifyHost(shop);
+    const body = new URLSearchParams({
+        client_id: apiKey,
+        client_secret: apiSecret,
+        grant_type: 'refresh_token',
+        refresh_token: refreshToken,
+    });
+    const res = await fetch(`https://${host}/admin/oauth/access_token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+        body,
+    });
+    const data = await res.json().catch(() => ({}));
+    return parseTokenResponse(data, res);
 }
 
 export async function adminGraphql({ shop, accessToken, query, variables }) {
@@ -48,7 +98,8 @@ export async function adminGraphql({ shop, accessToken, query, variables }) {
     });
     const json = await res.json().catch(() => ({}));
     if (!res.ok) {
-        throw new Error(json?.errors?.[0]?.message || `Admin GraphQL HTTP ${res.status}`);
+        const msg = json?.errors?.[0]?.message || `Admin GraphQL HTTP ${res.status}`;
+        throw new Error(msg);
     }
     if (json.errors?.length) {
         throw new Error(json.errors.map((e) => e.message).join('; '));

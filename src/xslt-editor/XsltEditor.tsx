@@ -396,8 +396,14 @@ interface XsltEditorProps {
     docName?: string;
     /** Hesaptaki kayıtlı tasarımdan açıldıysa id'si (Kaydet onu günceller). */
     initialDesignId?: number;
+    /** Shopify gömülü editör: Kaydet yerel; Onayla → Billing. */
+    channel?: 'shopify';
+    /** Shopify galeri şablon id (Billing charge için). */
+    galleryId?: number;
     /** Güncel çalışma (sayfa yenilenince geri yüklemek için). */
     onWorkChange?: (work: { moduleId: string; xslt: string; xml: string; designId?: number }) => void;
+    /** Shopify Onayla → üst çerçeveye Billing başlatma isteği. */
+    onShopifyApprove?: (payload: { name: string; taxId?: string; galleryId?: number; xslt: string; xml: string; moduleId: string }) => void | Promise<void>;
     /** Geri dön (Selection sayfasına). */
     onBack: () => void;
 }
@@ -1992,9 +1998,13 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
     initialXml,
     docName,
     initialDesignId,
+    channel,
+    galleryId,
     onWorkChange,
+    onShopifyApprove,
     onBack,
 }) => {
+    const isShopify = channel === 'shopify';
     // Menüler arayüz dilinde (üstteki dil seçici); tasarıma eklenen objeler belge dilinde.
     const { t, locale } = useLocaleT();
     const docTitle = docName || t('editor.save.defaultName');
@@ -2429,6 +2439,21 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
         setSaveStatus('saving');
         setSaveMessage(i18n.t('editor.save.saving'));
         try {
+            // Shopify: hesap JWT yok — taslak yerel + üst çerçeveye aktarılır; ücret yok
+            if (isShopify) {
+                const designName = design.name || (window.prompt?.(i18n.t('editor.save.namePrompt'), docTitle) ?? docTitle);
+                if (!designName || !String(designName).trim()) {
+                    setSaveStatus('idle');
+                    setSaveMessage(i18n.t('editor.save.cancelled'));
+                    return;
+                }
+                const localId = design.id && design.id > 0 ? design.id : (galleryId || Date.now());
+                setDesign(prev => ({ ...prev, id: localId, name: String(designName).trim() }));
+                onWorkChange?.({ moduleId, xslt: content, xml: xmlContent, designId: localId });
+                setSaveStatus('saved');
+                setSaveMessage(`✅ ${i18n.t('editor.save.savedAs', { name: String(designName).trim() })}`);
+                return;
+            }
             if (design.id) {
                 await api.updateDesign(design.id, { xslt_content: content, xml_content: xmlContent });
                 setSaveStatus('saved');
@@ -2458,7 +2483,7 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
             setSaveStatus('error');
             setSaveMessage(`⚠ ${i18n.t('editor.save.error', { message: (err as Error).message })}`);
         }
-    }, [design.id, design.paid, docTitle, moduleId, xmlContent]);
+    }, [design.id, design.name, design.paid, docTitle, galleryId, isShopify, moduleId, onWorkChange, xmlContent]);
 
     /** Kaydedilmemiş tasarım indirilemez / onaylanamaz; kullanıcı Kaydet'e yönlendirilir. */
     const needsSave = !design.paid && !design.id;
@@ -2475,6 +2500,16 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
     /** Kayıtlı taslaktaki son hali indirilecek dosyayla aynı olsun diye günceller. */
     const syncSavedDesign = useCallback(async (): Promise<boolean> => {
         if (!design.id || design.paid) return true;
+        if (isShopify) {
+            persistLiveLayoutToXsltRef.current?.();
+            onWorkChange?.({
+                moduleId,
+                xslt: xsltContentRef.current,
+                xml: xmlContent,
+                designId: design.id,
+            });
+            return true;
+        }
         try {
             persistLiveLayoutToXsltRef.current?.();
             await api.updateDesign(design.id, { xslt_content: xsltContentRef.current, xml_content: xmlContent });
@@ -2484,7 +2519,7 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
             setSaveMessage(`⚠ ${i18n.t('editor.save.error', { message: (err as Error).message })}`);
             return false;
         }
-    }, [design.id, design.paid, xmlContent]);
+    }, [design.id, design.paid, isShopify, moduleId, onWorkChange, xmlContent]);
 
     const downloadXslt = useCallback((content: string, suffix = ''): DeliveryReport => {
         const base = (design.name || docTitle).trim().replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, '_');
@@ -2545,6 +2580,23 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
         setSaveMessage(i18n.t('editor.save.approving'));
         const layout = design.paid ? { xslt: xsltContentRef.current, rows: 0, responsive: 0 } : gibLayout(xsltContentRef.current);
         try {
+            // Shopify: sitede ücret yok — doğrudan Shopify Billing ($49); sayfadan çıkılır
+            if (isShopify) {
+                persistLiveLayoutToXsltRef.current?.();
+                const xslt = stripFieldGuide(stripLeadingBom(stripTestWatermark(layout.xslt)));
+                onWorkChange?.({ moduleId, xslt, xml: xmlContent, designId: design.id });
+                setSaveMessage(i18n.t('editor.save.shopifyBilling'));
+                await onShopifyApprove?.({
+                    name,
+                    taxId,
+                    galleryId,
+                    xslt,
+                    xml: xmlContent,
+                    moduleId,
+                });
+                setApproveOpen(false);
+                return;
+            }
             const r = await api.exportDesign({
                 design_id: design.id,
                 design_key: design.key,
@@ -2583,7 +2635,7 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
             }
             throw e;
         }
-    }, [design, moduleId, xmlContent, downloadXslt, gibLayout, resetHistory, requireSaved]);
+    }, [design, galleryId, isShopify, moduleId, xmlContent, downloadXslt, gibLayout, onShopifyApprove, onWorkChange, resetHistory, requireSaved]);
 
     // ------------------------------------------------------------------------
     // Sprint 14 Aşama 1 — XSLT alanları 3-gruplu liste (snippet gallery kaldırıldı)
@@ -5274,7 +5326,7 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
                         padding: '1px 6px', borderRadius: 999, fontSize: '10px', fontWeight: 700,
                         background: design.paid ? 'rgba(255, 255, 255, 0.25)' : 'rgba(255, 255, 255, 0.2)',
                     }}>
-                        {design.paid ? t('editor.toolbar.free') : t('editor.toolbar.oneCredit')}
+                        {design.paid ? t('editor.toolbar.free') : (isShopify ? t('editor.toolbar.shopifyPrice') : t('editor.toolbar.oneCredit'))}
                     </span>
                 </button>
             </div>
@@ -5282,6 +5334,7 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
             {approveOpen && (
                 <ApproveDialog
                     defaultName={design.name || docTitle}
+                    billingMode={isShopify ? 'shopify' : 'credits'}
                     onTestDownload={handleTestDownload}
                     onApprove={handleApprove}
                     onBuy={() => { setApproveOpen(false); setShowPayment(true); }}
