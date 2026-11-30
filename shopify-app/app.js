@@ -1,7 +1,12 @@
 (() => {
   const qs = new URLSearchParams(location.search);
+  const STEP_IDS = ['intro', 'catalog', 'customize', 'download'];
+  const stepFromUrl = () => {
+    const s = (qs.get('step') || '').toLowerCase();
+    return STEP_IDS.includes(s) ? s : 'intro';
+  };
   const state = {
-    step: 'intro', // intro | catalog | customize | download
+    step: stepFromUrl(), // intro | catalog | customize | download
     shop: (qs.get('shop') || sessionStorage.getItem('edx_shopify_shop') || '').toLowerCase(),
     country: (qs.get('country') || sessionStorage.getItem('edx_shopify_country') || 'TR').toUpperCase(),
     docType: (qs.get('doc_type') || sessionStorage.getItem('edx_shopify_doc') || '').toLowerCase(),
@@ -166,10 +171,24 @@
     return `/api/shopify/ui/templates/${encodeURIComponent(String(id))}${suffix || ''}`;
   }
 
-  function setStep(step) {
+  function setStep(step, { syncUrl = true } = {}) {
+    if (!STEP_IDS.includes(step)) step = 'intro';
     state.step = step;
+    if (syncUrl) {
+      const u = new URL(location.href);
+      if (step === 'intro') u.searchParams.delete('step');
+      else u.searchParams.set('step', step);
+      history.replaceState({}, '', u);
+    }
     render();
   }
+
+  window.addEventListener('popstate', () => {
+    const next = new URLSearchParams(location.search).get('step') || 'intro';
+    if (STEP_IDS.includes(next) && next !== state.step) {
+      setStep(next, { syncUrl: false });
+    }
+  });
 
   function priceLabel(cents) {
     return `$${((cents || 0) / 100).toFixed(2)}`;
@@ -1372,6 +1391,16 @@
       }
       render();
       await confirmBillingReturn();
+      // s-app-nav / ?step= deep link
+      if (state.step === 'catalog' || state.step === 'customize' || state.step === 'download') {
+        restoreCheckoutContext();
+        await loadOrders();
+        await loadTemplates();
+        if ((state.step === 'customize' || state.step === 'download') && !state.selected && state.templates[0]) {
+          state.selected = state.templates[0];
+        }
+        render();
+      }
     } catch (e) {
       $('main').innerHTML = `<section class="panel"><p class="lead">Başlatılamadı: ${escapeHtml(e.message)}</p>
         <p class="lead" style="font-size:14px;opacity:.8">Uygulamayı Shopify Admin içinden (Apps → EdXDocu) açın ve yenileyin.</p></section>`;
