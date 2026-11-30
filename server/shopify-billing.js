@@ -166,30 +166,78 @@ export async function createOneTimePurchase({
 /** returnUrl'deki sayısal charge_id → GraphQL GID. */
 export function normalizeAppPurchaseGid(chargeIdOrGid) {
     const raw = String(chargeIdOrGid || '').trim();
-    if (!raw) return '';
+    if (!raw || raw === 'undefined' || raw === 'null') return '';
     if (/^gid:\/\/shopify\/AppPurchaseOneTime\//i.test(raw)) return raw;
     const digits = raw.replace(/\D/g, '');
     if (digits) return `gid://shopify/AppPurchaseOneTime/${digits}`;
-    return raw;
+    return '';
 }
+
+const LIST_PURCHASES = `
+query RecentOneTimePurchases {
+  currentAppInstallation {
+    oneTimePurchases(first: 25, reverse: true) {
+      edges {
+        node {
+          id
+          name
+          status
+          test
+        }
+      }
+    }
+  }
+}`;
 
 export async function getOneTimePurchaseStatus({ shop, accessToken, chargeGid }) {
     const id = normalizeAppPurchaseGid(chargeGid);
-    if (!id) {
-        throw new Error('Geçersiz charge id (boş).');
+    const digits = String(chargeGid || '').replace(/\D/g, '');
+
+    if (id) {
+        try {
+            const data = await adminGraphql({
+                shop,
+                accessToken,
+                query: CHARGE_STATUS,
+                variables: { id },
+            });
+            const node = data?.node;
+            if (node?.id) {
+                return {
+                    chargeGid: node.id,
+                    status: String(node.status || '').toUpperCase(),
+                    name: node.name,
+                    test: Boolean(node.test),
+                };
+            }
+        } catch (e) {
+            // Sayısal/yanlış tip id → liste ile yedekle
+            console.warn('[shopify-billing] node(id) başarısız, liste deneniyor:', e.message || e);
+        }
     }
-    const data = await adminGraphql({
+
+    const listed = await adminGraphql({
         shop,
         accessToken,
-        query: CHARGE_STATUS,
-        variables: { id },
+        query: LIST_PURCHASES,
     });
-    const node = data?.node;
-    if (!node?.id) return { status: 'MISSING', chargeGid: id };
+    const edges = listed?.currentAppInstallation?.oneTimePurchases?.edges || [];
+    const match = edges
+        .map((e) => e?.node)
+        .filter(Boolean)
+        .find((n) => {
+            if (id && n.id === id) return true;
+            if (digits && String(n.id).endsWith(`/${digits}`)) return true;
+            return false;
+        }) || (digits ? null : edges[0]?.node);
+
+    if (!match?.id) {
+        return { status: 'MISSING', chargeGid: id || '' };
+    }
     return {
-        chargeGid: node.id,
-        status: String(node.status || '').toUpperCase(),
-        name: node.name,
-        test: Boolean(node.test),
+        chargeGid: match.id,
+        status: String(match.status || '').toUpperCase(),
+        name: match.name,
+        test: Boolean(match.test),
     };
 }

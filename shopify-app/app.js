@@ -876,6 +876,42 @@
     return state.form.logo_data || state.form.logo_url || '';
   }
 
+  /** Ödeme dönüşünde şablon + son XSLT geri yüklensin */
+  function persistCheckoutContext(galleryId) {
+    try {
+      sessionStorage.setItem('edx_shopify_checkout', JSON.stringify({
+        galleryId: galleryId || state.selected?.id || null,
+        selected: state.selected,
+        workingXslt: state.workingXslt,
+        workingXml: state.workingXml,
+        form: state.form,
+        shop: state.shop,
+        downloadApproved: state.downloadApproved,
+        at: Date.now(),
+      }));
+    } catch {
+      /* quota */
+    }
+  }
+
+  function restoreCheckoutContext() {
+    try {
+      const raw = sessionStorage.getItem('edx_shopify_checkout');
+      if (!raw) return null;
+      const ctx = JSON.parse(raw);
+      if (!ctx || typeof ctx !== 'object') return null;
+      if (ctx.selected) state.selected = ctx.selected;
+      if (ctx.workingXslt) state.workingXslt = ctx.workingXslt;
+      if (ctx.workingXml) state.workingXml = ctx.workingXml;
+      if (ctx.form && typeof ctx.form === 'object') state.form = { ...state.form, ...ctx.form };
+      if (ctx.shop && !state.shop) state.shop = ctx.shop;
+      if (ctx.downloadApproved) state.downloadApproved = true;
+      return ctx;
+    } catch {
+      return null;
+    }
+  }
+
   async function purchaseFromEditor(galleryId) {
     const id = galleryId || state.selected?.id;
     if (!id) {
@@ -886,6 +922,7 @@
       showMsg('Mağaza bilgisi yok. Uygulamayı Shopify içinden açın.', 'err');
       return;
     }
+    persistCheckoutContext(id);
     showMsg('Shopify ödeme sayfasına yönlendiriliyorsunuz…');
     const r = await api(tplApi(id, '/purchase'), {
       method: 'POST',
@@ -1017,24 +1054,52 @@
   async function confirmBillingReturn() {
     const billing = qs.get('billing');
     const chargeId = qs.get('charge_id') || qs.get('charge_gid');
-    const galleryId = qs.get('gallery_id');
-    // Shopify onay sonrası returnUrl'e sayısal charge_id ekler
+    // Shopify onay sonrası returnUrl'e sayısal charge_id ekler; gallery_id kaybolabilir
     if (billing !== 'return' && !chargeId) return;
-    if (!galleryId) return;
+
+    const ctx = restoreCheckoutContext();
+    // Editör çalışması da yedek
+    if (!state.workingXslt) {
+      try {
+        const work = JSON.parse(sessionStorage.getItem('edx_shopify_editor_work') || 'null');
+        if (work?.xslt) {
+          state.workingXslt = work.xslt;
+          if (work.xml) state.workingXml = work.xml;
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+
+    let galleryId = qs.get('gallery_id') || (ctx?.galleryId != null ? String(ctx.galleryId) : '');
+    if (!galleryId && state.selected?.id != null) galleryId = String(state.selected.id);
+
+    // Katalog boş kalsa bile İndir adımına geç — son şablon ctx'ten gelir
+    state.fullEditor = false;
+    setStep('download');
+    showMsg('Ödeme onaylanıyor…');
+
     try {
-      setStep('download');
-      showMsg('Ödeme onaylanıyor…');
-      const params = new URLSearchParams({ gallery_id: galleryId });
+      const params = new URLSearchParams();
+      if (galleryId) params.set('gallery_id', galleryId);
       if (chargeId) params.set('charge_id', chargeId);
       const r = await api(`/api/shopify/ui/billing/confirm?${params}`);
       if (r.ok) {
         state.purchased = true;
         state.downloadApproved = true;
-        showMsg('Ödeme onaylandı; indirebilirsiniz.', 'ok');
+        if (r.gallery_id && !state.selected) {
+          state.selected = { id: r.gallery_id, name: ctx?.selected?.name || 'Şablon' };
+        }
+        if (r.gallery_id && state.selected && !state.selected.id) {
+          state.selected.id = r.gallery_id;
+        }
+        showMsg('Ödeme onaylandı; son kaydınızı indirebilirsiniz.', 'ok');
+        render();
       }
     } catch (e) {
-      setStep('download');
+      // Yine İndir’de kal; kullanıcı son XSLT’yi görsün / tekrar denesin
       showMsg(e.message, 'err');
+      render();
     }
   }
 
