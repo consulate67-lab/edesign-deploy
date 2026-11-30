@@ -1,9 +1,8 @@
 /**
  * Shopify gömülü app içindeki tasarım editörü — aynı XSLTEditor bileşeni.
- * Ana pazarlama sitesini açmaz; /shopify/editor/ altında çalışır.
- * Kaydet / Test İndir ücretsiz; Onayla → üst çerçeve Shopify Billing ($49).
+ * Boot: sessionStorage veya üst çerçeveden postMessage (büyük XSLT için).
  */
-import { StrictMode, useCallback, useMemo } from 'react';
+import { StrictMode, useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../i18n';
 import '../index.css';
@@ -15,13 +14,11 @@ type Boot = {
   xml?: string;
   moduleId?: string;
   name?: string;
-  /** Kullanıcı hesabındaki tasarım id — Shopify’da kullanılmaz. */
   designId?: number;
-  /** Galeri şablon id (Billing charge). */
   galleryId?: number;
 };
 
-function readBoot(): Boot {
+function readBootFromStorage(): Boot {
   try {
     const raw = sessionStorage.getItem('edx_shopify_editor');
     if (!raw) return {};
@@ -33,7 +30,55 @@ function readBoot(): Boot {
 }
 
 function ShopifyEmbedEditor() {
-  const boot = useMemo(() => readBoot(), []);
+  const [boot, setBoot] = useState<Boot | null>(null);
+  const [bootError, setBootError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const fromStore = readBootFromStorage();
+    if (fromStore.xslt && fromStore.xslt.trim()) {
+      setBoot(fromStore);
+      return;
+    }
+
+    // Üst çerçeve (shopify-app) boot göndersin — sessionStorage boş/quota kırık olabilir
+    const onMsg = (ev: MessageEvent) => {
+      if (ev.origin !== window.location.origin) return;
+      const data = ev.data;
+      if (!data || typeof data !== 'object') return;
+      if (data.type === 'edx-shopify-editor-boot' && data.boot) {
+        const b = data.boot as Boot;
+        try {
+          sessionStorage.setItem('edx_shopify_editor', JSON.stringify(b));
+        } catch {
+          /* quota — bellekten devam */
+        }
+        if (b.xslt && String(b.xslt).trim()) {
+          setBoot(b);
+          setBootError(null);
+        } else {
+          setBootError('Şablon XSLT boş geldi. Vitrinden şablonu yeniden seçip editörü açın.');
+        }
+      }
+    };
+    window.addEventListener('message', onMsg);
+    try {
+      window.parent?.postMessage({ type: 'edx-shopify-editor-ready' }, window.location.origin);
+    } catch {
+      /* ignore */
+    }
+    const t = window.setTimeout(() => {
+      setBoot((prev) => {
+        if (prev?.xslt) return prev;
+        setBootError('Şablon yüklenemedi (üst çerçeve yanıt vermedi). Editörü kapatıp yeniden açın.');
+        return prev;
+      });
+    }, 4000);
+
+    return () => {
+      window.removeEventListener('message', onMsg);
+      window.clearTimeout(t);
+    };
+  }, []);
 
   const onBack = useCallback(() => {
     try {
@@ -68,7 +113,7 @@ function ShopifyEmbedEditor() {
       moduleId: payload.moduleId,
       xslt: payload.xslt,
       xml: payload.xml,
-      designId: boot.galleryId || payload.galleryId,
+      designId: boot?.galleryId || payload.galleryId,
       name: payload.name,
       taxId: payload.taxId,
     };
@@ -81,13 +126,32 @@ function ShopifyEmbedEditor() {
       {
         type: 'edx-shopify-editor-approve',
         work,
-        galleryId: payload.galleryId || boot.galleryId,
+        galleryId: payload.galleryId || boot?.galleryId,
         name: payload.name,
         taxId: payload.taxId,
       },
       window.location.origin,
     );
-  }, [boot.galleryId]);
+  }, [boot?.galleryId]);
+
+  if (bootError && !boot?.xslt) {
+    return (
+      <div style={{ padding: 24, color: '#fecaca', fontFamily: 'system-ui,sans-serif' }}>
+        <p style={{ fontWeight: 700 }}>{bootError}</p>
+        <button type="button" onClick={onBack} style={{ marginTop: 12, padding: '8px 14px', cursor: 'pointer' }}>
+          Geri
+        </button>
+      </div>
+    );
+  }
+
+  if (!boot?.xslt) {
+    return (
+      <div style={{ padding: 24, color: '#94a3b8', fontFamily: 'system-ui,sans-serif' }}>
+        Tasarım yükleniyor…
+      </div>
+    );
+  }
 
   return (
     <div style={{ height: '100%', minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>

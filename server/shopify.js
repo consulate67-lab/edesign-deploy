@@ -553,27 +553,15 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
     app.get(['/shopify', '/shopify/'], serveShopifyIndex);
     // Gömülü XsltEditor (vite → shopify-app/editor); index:false olduğu için açıkça servis et
     const editorIndex = path.join(APP_DIR, 'editor', 'index.html');
+    // Editör iç iframe: App Bridge burada olmamalı (iç içe admin iframe bozar).
+    // Oturum token üst /shopify/ çerçevesinde kalır.
     app.get(['/shopify/editor', '/shopify/editor/'], (_req, res) => {
         if (!fs.existsSync(editorIndex)) {
             return res.status(503).send('Shopify editör build yok. npm run build:shopify-editor');
         }
-        // Embedded checks: her sayfada App Bridge CDN + api-key meta
-        let html = fs.readFileSync(editorIndex, 'utf8');
-        if (!/shopifycloud\/app-bridge\.js/.test(html)) {
-            const inject = [
-                `<meta name="shopify-api-key" content="${shopifyApiKey || ''}" />`,
-                '<script src="https://cdn.shopify.com/shopifycloud/app-bridge.js"></script>',
-            ].join('\n  ');
-            html = html.replace(/<head([^>]*)>/i, `<head$1>\n  ${inject}`);
-        } else if (shopifyApiKey) {
-            html = html.replace(
-                /(<meta\s+name=["']shopify-api-key["']\s+content=["'])[^"']*(["'])/i,
-                `$1${shopifyApiKey}$2`
-            );
-        }
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
         res.setHeader('Content-Security-Policy', "frame-ancestors https://*.myshopify.com https://admin.shopify.com https://www.edxdocu.com 'self';");
-        res.send(html);
+        res.sendFile(editorIndex);
     });
     app.use('/shopify', express.static(APP_DIR, { index: false }));
 
@@ -1013,6 +1001,26 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
                 xml = applySupplierToUblXml(xml, supplier);
             }
         } else {
+            xml = applySupplierToUblXml(xml, supplier);
+        }
+        if (!String(xml || '').trim()) {
+            // Editör önizlemesi için boş XML olmasın
+            xml = `<?xml version="1.0" encoding="UTF-8"?>
+<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"
+  xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"
+  xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">
+  <cbc:UBLVersionID>2.1</cbc:UBLVersionID>
+  <cbc:ID>SAMPLE-001</cbc:ID>
+  <cbc:IssueDate>2024-01-15</cbc:IssueDate>
+  <cac:AccountingSupplierParty><cac:Party><cac:PartyName><cbc:Name>ÖRNEK SATICI</cbc:Name></cac:PartyName></cac:Party></cac:AccountingSupplierParty>
+  <cac:AccountingCustomerParty><cac:Party><cac:PartyName><cbc:Name>ÖRNEK ALICI</cbc:Name></cac:PartyName></cac:Party></cac:AccountingCustomerParty>
+  <cac:LegalMonetaryTotal>
+    <cbc:LineExtensionAmount currencyID="TRY">100.00</cbc:LineExtensionAmount>
+    <cbc:TaxExclusiveAmount currencyID="TRY">100.00</cbc:TaxExclusiveAmount>
+    <cbc:TaxInclusiveAmount currencyID="TRY">118.00</cbc:TaxInclusiveAmount>
+    <cbc:PayableAmount currencyID="TRY">118.00</cbc:PayableAmount>
+  </cac:LegalMonetaryTotal>
+</Invoice>`;
             xml = applySupplierToUblXml(xml, supplier);
         }
         return { ...meta, xslt, xml, order_warning: orderWarning, supplier };

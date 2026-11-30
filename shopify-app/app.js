@@ -35,6 +35,7 @@
     fullEditor: false,
     editorUrl: '',
     editorBusy: false,
+    editorBoot: null, // iframe'e postMessage ile giden son boot
     form: {
       company_name: '',
       phone: '',
@@ -348,7 +349,8 @@
       ? `<div class="preview-warn">${escapeHtml(state.previewWarning)}</div>` : '';
 
     if (state.fullEditor) {
-      const src = state.editorUrl || t.design_url || '';
+      // Asla design_url (ana site) kullanma — boot'suz boş editör açılır
+      const src = state.editorUrl || '/shopify/editor/';
       return `
       <section class="panel catalog-panel editor-panel">
         <div class="editor-toolbar">
@@ -358,13 +360,13 @@
           </div>
           <div class="right editor-actions">
             <button type="button" class="ghost" id="btn-close-editor">Editörü kapat</button>
-            <button type="button" class="ghost" id="btn-open-editor">Tam editörde aç</button>
+            <button type="button" class="ghost" id="btn-open-editor">Yeniden yükle</button>
             <button type="button" id="btn-to-download">İndirmeye geç</button>
           </div>
         </div>
         ${state.editorBusy
     ? '<div class="preview-placeholder">Tasarım editörü yükleniyor…</div>'
-    : `<iframe class="editor-frame" title="edXdocu tasarım editörü" src="${escapeHtml(src || '/shopify/editor/')}"></iframe>`}
+    : `<iframe class="editor-frame" id="edx-editor-frame" title="edXdocu tasarım editörü" src="${escapeHtml(src)}"></iframe>`}
       </section>`;
     }
 
@@ -478,11 +480,26 @@
     return data.xslt || baseXslt;
   }
 
+  function pushBootToEditorFrame() {
+    if (!state.editorBoot?.xslt) return;
+    const frame = document.getElementById('edx-editor-frame');
+    if (!frame?.contentWindow) return;
+    try {
+      frame.contentWindow.postMessage(
+        { type: 'edx-shopify-editor-boot', boot: state.editorBoot },
+        location.origin,
+      );
+    } catch {
+      /* ignore */
+    }
+  }
+
   async function openFullEditor() {
     if (!state.selected) return;
     state.fullEditor = true;
     state.editorBusy = true;
     state.editorUrl = '';
+    state.editorBoot = null;
     render();
     try {
       readCustomizeForm();
@@ -507,15 +524,19 @@
       } catch {
         /* selected.id yeterli */
       }
-      // Önce form markasını uygula (logo/renk/banka); sonra varsa önceki editör çalışması
       let xslt = state.workingXslt || src.xslt || '';
       if (!state.workingXslt && xslt) {
         try {
           xslt = await applyBrandToXslt(xslt);
         } catch (brandErr) {
-          // Satın alma yoksa brand 402 — yine de ham şablonla editör açılsın
           console.warn('[shopify] brand before editor', brandErr.message);
         }
+      }
+      if (!xslt || !String(xslt).trim()) {
+        throw new Error('Şablon XSLT boş geldi. Başka bir şablon seçip tekrar deneyin.');
+      }
+      if (!xml || !String(xml).trim()) {
+        xml = src.xml || '';
       }
       const boot = {
         xslt,
@@ -523,16 +544,24 @@
         moduleId: src.module_id || state.selected.module_id || 'fatura',
         name: src.name || state.selected.name || 'Shopify şablon',
         galleryId,
-        // designId yok: site hesabı JWT’siz; Kaydet yerel taslak
       };
-      sessionStorage.setItem('edx_shopify_editor', JSON.stringify(boot));
+      state.editorBoot = boot;
+      try {
+        sessionStorage.setItem('edx_shopify_editor', JSON.stringify(boot));
+      } catch (err) {
+        console.warn('[shopify] editor boot sessionStorage:', err?.message || err);
+      }
       state.editorUrl = `/shopify/editor/?t=${Date.now()}`;
     } catch (e) {
       showMsg(e.message || 'Editör hazırlanamadı.', 'err');
       state.fullEditor = false;
+      state.editorBoot = null;
     } finally {
       state.editorBusy = false;
       render();
+      // iframe mount sonrası boot gönder
+      setTimeout(pushBootToEditorFrame, 50);
+      setTimeout(pushBootToEditorFrame, 300);
     }
   }
 
@@ -560,6 +589,10 @@
     if (ev.origin !== location.origin) return;
     const data = ev.data;
     if (!data || typeof data !== 'object') return;
+    if (data.type === 'edx-shopify-editor-ready') {
+      pushBootToEditorFrame();
+      return;
+    }
     if (data.type === 'edx-shopify-editor-close') {
       closeEditorAndSync();
       return;
