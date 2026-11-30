@@ -102,22 +102,42 @@ app.get('/api/designs/seal/:token/:file', async (req, res) => {
 });
 
 // Middleware
-app.use(cors({
-    origin: (origin, callback) => {
-        // Allow same-origin or curl-like requests with no origin header.
-        if (!origin) return callback(null, true);
-        if (ALLOWED_ORIGINS.includes(origin)) return callback(null, true);
-        return callback(Object.assign(new Error(`CORS policy violation: origin ${origin} not allowed`), { status: 403 }));
-    },
-    credentials: true,
-}));
+// Shopify webhook/otomasyon Origin gönderebilir; webhook yollarını CORS’tan muaf tut.
+app.use((req, res, next) => {
+    const path = String(req.originalUrl || req.url || '');
+    if (path.startsWith('/api/shopify/webhooks')) {
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        if (req.method === 'OPTIONS') return res.sendStatus(204);
+        return next();
+    }
+    return cors({
+        origin: (origin, callback) => {
+            if (!origin) return callback(null, true);
+            if (ALLOWED_ORIGINS.includes(origin)) return callback(null, true);
+            return callback(Object.assign(new Error(`CORS policy violation: origin ${origin} not allowed`), { status: 403 }));
+        },
+        credentials: true,
+    })(req, res, next);
+});
 // Tasarımlar gömülü resimlerle (base64) birkaç MB olabilir.
-// Shopify webhook HMAC için ham gövdeyi sakla.
+// Shopify webhook HMAC: ham gövdeyi her content-type için yakala.
+app.use('/api/shopify/webhooks', express.raw({ type: '*/*', limit: '1mb' }), (req, _res, next) => {
+    if (Buffer.isBuffer(req.body)) {
+        req.rawBody = req.body;
+        const raw = req.body;
+        try {
+            req.body = raw.length ? JSON.parse(raw.toString('utf8')) : {};
+        } catch {
+            req.body = {};
+        }
+    }
+    next();
+});
 app.use(express.json({
     limit: '15mb',
     verify: (req, _res, buf) => {
         const path = String(req.originalUrl || req.url || '');
-        if (path.startsWith('/api/shopify/webhooks')) {
+        if (path.startsWith('/api/shopify/webhooks') && !req.rawBody) {
             req.rawBody = Buffer.from(buf);
         }
     },

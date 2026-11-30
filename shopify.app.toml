@@ -12,15 +12,15 @@ automatically_update_urls_on_dev = true
 api_version = "2026-10"
 
   [[webhooks.subscriptions]]
-  uri = "/api/shopify/webhooks/customers/data_request"
+  uri = "https://www.edxdocu.com/api/shopify/webhooks/customers/data_request"
   compliance_topics = [ "customers/data_request" ]
 
   [[webhooks.subscriptions]]
-  uri = "/api/shopify/webhooks/customers/redact"
+  uri = "https://www.edxdocu.com/api/shopify/webhooks/customers/redact"
   compliance_topics = [ "customers/redact" ]
 
   [[webhooks.subscriptions]]
-  uri = "/api/shopify/webhooks/shop/redact"
+  uri = "https://www.edxdocu.com/api/shopify/webhooks/shop/redact"
   compliance_topics = [ "shop/redact" ]
 
 [access_scopes]
