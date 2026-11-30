@@ -1281,11 +1281,15 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
             res.setHeader('Content-Disposition', attachmentDisposition(filename));
             return res.send(xslt);
         }
+        // Önizleme/editör: hak yoksa TEST filigranı — JSON ile ücretsiz temiz indirme engeli
+        const entitled = await assertEntitledUi(req.shopDomain, id);
+        const outXslt = entitled ? xslt : applyTestWatermark(xslt);
         res.json({
             id,
             name: full.name,
             filename,
-            xslt,
+            xslt: outXslt,
+            watermarked: !entitled,
             design_url: designUrl(site, id, rows[0].module_id),
         });
     });

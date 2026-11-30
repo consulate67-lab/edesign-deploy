@@ -619,7 +619,7 @@
           <article>
             <div class="n">3</div>
             <h3>Gerçek indir</h3>
-            <p>${billingOn ? 'Shopify ile ödeyin, ardından ham veya markalı XSLT alın.' : 'Onay sonrası hak açılır; dosyayı indirin.'}</p>
+            <p>${billingOn ? 'Shopify ile ödeyin ($49). Sonra ham veya markalı (logo/renk) XSLT indirin — satın almadan gerçek dosya inmez.' : 'Satın alma sonrası ham veya markalı XSLT indirin.'}</p>
           </article>
         </div>
         <label class="approve-row">
@@ -629,10 +629,10 @@
         <div class="footer-actions">
           <button type="button" class="ghost" id="btn-back-customize">Geri</button>
           <div class="right">
-            <button type="button" class="ghost" id="btn-dl-test">Test indir</button>
-            <button type="button" class="ghost" id="btn-purchase" ${approved ? '' : 'disabled'}>${billingOn ? 'Satın al (Shopify)' : 'Satın al (test)'}</button>
-            <button type="button" class="ghost" id="btn-dl-raw" ${approved ? '' : 'disabled'}>XSLT indir</button>
-            <button type="button" id="btn-dl-brand" ${approved ? '' : 'disabled'}>Markalı indir</button>
+            <button type="button" class="ghost" id="btn-dl-test">Test indir (ücretsiz)</button>
+            <button type="button" class="ghost" id="btn-purchase" ${approved ? '' : 'disabled'}>${billingOn ? 'Satın al (Shopify $49)' : 'Satın al (test)'}</button>
+            <button type="button" class="ghost" id="btn-dl-raw" ${state.purchased ? '' : 'disabled'} title="${state.purchased ? '' : 'Önce satın alın'}">XSLT indir</button>
+            <button type="button" id="btn-dl-brand" ${state.purchased ? '' : 'disabled'} title="${state.purchased ? 'Logo/renk/unvan uygulanmış XSLT' : 'Önce satın alın'}">Markalı indir</button>
           </div>
         </div>
       </section>
@@ -920,8 +920,8 @@
 
   async function downloadFile(mode) {
     if (!state.selected) return;
-    if (mode !== 'test' && !state.downloadApproved) {
-      showMsg('Önce testi onaylayın.', 'err');
+    if (mode !== 'test' && !state.purchased) {
+      showMsg('Gerçek XSLT için önce Shopify üzerinden satın alın.', 'err');
       return;
     }
     try {
@@ -975,21 +975,37 @@
 
   async function downloadBrand() {
     if (!state.selected) return;
-    if (!state.downloadApproved) {
-      showMsg('Önce testi onaylayın.', 'err');
+    // Markalı indir = logo/renk uygulanmış gerçek XSLT; satın alma şart
+    if (!state.purchased) {
+      showMsg('Markalı indirme için önce Shopify üzerinden satın alın.', 'err');
       return;
     }
     readCustomizeForm();
     try {
       showMsg('Markalı XSLT hazırlanıyor…');
-      const data = await api(tplApi(state.selected.id, '/brand'), {
+      const auth = await idTokenHeader();
+      const res = await fetch(tplApi(state.selected.id, '/brand'), {
         method: 'POST',
+        headers: {
+          ...shopHeaders(),
+          ...auth,
+          'Content-Type': 'application/json',
+        },
         body: JSON.stringify(brandBodyFromForm({
           xslt: state.workingXslt || undefined,
+          download: true,
         })),
       });
-      const blob = new Blob([data.xslt], { type: 'application/xslt+xml' });
-      triggerDownload(blob, data.filename || 'branded.xslt');
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        throw new Error(j.error || res.statusText);
+      }
+      const blob = await res.blob();
+      const cd = res.headers.get('Content-Disposition') || '';
+      const named = /filename="([^"]+)"/.exec(cd)?.[1]
+        || /filename\*=UTF-8''([^;]+)/i.exec(cd)?.[1];
+      const fileName = named ? decodeURIComponent(named) : `${state.selected.name || 'template'}-branded.xslt`;
+      triggerDownload(blob, fileName);
       showMsg('Markalı dosya indirildi.', 'ok');
     } catch (e) {
       showMsg(e.message, 'err');
