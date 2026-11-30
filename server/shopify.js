@@ -556,8 +556,23 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
         if (!fs.existsSync(editorIndex)) {
             return res.status(503).send('Shopify editör build yok. npm run build:shopify-editor');
         }
+        // Embedded checks: her sayfada App Bridge CDN + api-key meta
+        let html = fs.readFileSync(editorIndex, 'utf8');
+        if (!/shopifycloud\/app-bridge\.js/.test(html)) {
+            const inject = [
+                `<meta name="shopify-api-key" content="${shopifyApiKey || ''}" />`,
+                '<script src="https://cdn.shopify.com/shopifycloud/app-bridge.js"></script>',
+            ].join('\n  ');
+            html = html.replace(/<head([^>]*)>/i, `<head$1>\n  ${inject}`);
+        } else if (shopifyApiKey) {
+            html = html.replace(
+                /(<meta\s+name=["']shopify-api-key["']\s+content=["'])[^"']*(["'])/i,
+                `$1${shopifyApiKey}$2`
+            );
+        }
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
         res.setHeader('Content-Security-Policy', "frame-ancestors https://*.myshopify.com https://admin.shopify.com https://www.edxdocu.com 'self';");
-        res.sendFile(editorIndex);
+        res.send(html);
     });
     app.use('/shopify', express.static(APP_DIR, { index: false }));
 
@@ -714,7 +729,8 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
     // Geriye dönük alias
     const optionalShopifyIdToken = shopifyIdToken({ required: false });
 
-    app.get('/api/shopify/ui/bootstrap', shopifyIdToken({ required: false }), async (req, res) => {
+    // Embedded checks: bootstrap dahil UI isteklerinde session token doğrulansın
+    app.get('/api/shopify/ui/bootstrap', shopifyIdToken({ required: requireSession }), async (req, res) => {
         try {
             await ensureCatalog();
         } catch {
@@ -774,7 +790,7 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
         });
     });
 
-    app.get('/api/shopify/ui/shop', optionalShopifyIdToken, async (req, res) => {
+    app.get('/api/shopify/ui/shop', shopifyIdToken({ required: requireSession }), async (req, res) => {
         const shop = uiShop(req);
         if (!shop) return res.status(400).json({ error: 'shop gerekli.', shop_profile: null });
         try {
@@ -799,7 +815,7 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
         }
     });
 
-    app.post('/api/shopify/ui/patch-xml', optionalShopifyIdToken, async (req, res) => {
+    app.post('/api/shopify/ui/patch-xml', shopifyIdToken({ required: requireSession }), async (req, res) => {
         try {
             const shopProfile = await resolveShopProfile(req);
             const supplier = supplierFromRequest(req, shopProfile);
@@ -877,7 +893,7 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
 
     const requireUiSession = shopifyIdToken({ required: requireSession });
 
-    app.get('/api/shopify/ui/templates', optionalShopifyIdToken, async (req, res) => {
+    app.get('/api/shopify/ui/templates', shopifyIdToken({ required: requireSession }), async (req, res) => {
         try {
             const country = optionalText(req.query.country, 8)?.toUpperCase();
             const moduleId = optionalText(req.query.module_id, 64);
@@ -904,7 +920,7 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
         }
     });
 
-    app.get('/api/shopify/ui/orders', optionalShopifyIdToken, async (req, res) => {
+    app.get('/api/shopify/ui/orders', shopifyIdToken({ required: requireSession }), async (req, res) => {
         const shop = uiShop(req);
         if (!shop) return res.status(400).json({ error: 'shop gerekli.', orders: [] });
         try {
@@ -1001,7 +1017,7 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
         return { ...meta, xslt, xml, order_warning: orderWarning, supplier };
     }
 
-    app.get('/api/shopify/ui/templates/:id/preview-source', optionalShopifyIdToken, async (req, res) => {
+    app.get('/api/shopify/ui/templates/:id/preview-source', shopifyIdToken({ required: requireSession }), async (req, res) => {
         try {
             const payload = await resolvePreviewPayload(req);
             if (!payload?.xslt) return res.status(404).json({ error: 'Önizleme kaynağı bulunamadı.' });
@@ -1012,7 +1028,7 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
     });
 
     /** Tam editör iframe URL’si (hazir şablonları galeriye materialize eder). */
-    app.get('/api/shopify/ui/templates/:id/editor-src', optionalShopifyIdToken, async (req, res) => {
+    app.get('/api/shopify/ui/templates/:id/editor-src', shopifyIdToken({ required: requireSession }), async (req, res) => {
         try {
             const raw = decodeURIComponent(String(req.params.id || ''));
             let galleryId = null;
@@ -1035,7 +1051,7 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
         }
     });
 
-    app.get('/api/shopify/ui/templates/:id', optionalShopifyIdToken, async (req, res) => {
+    app.get('/api/shopify/ui/templates/:id', shopifyIdToken({ required: requireSession }), async (req, res) => {
         const raw = decodeURIComponent(String(req.params.id || ''));
         if (raw.startsWith('hazir:')) {
             const entry = findShopifyHazirEntry(raw) || findHazirEntry(raw);

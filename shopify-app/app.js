@@ -91,7 +91,7 @@
         if (token) return { Authorization: `Bearer ${token}` };
       }
     } catch {
-      /* App Bridge yoksa sessiz geç */
+      /* App Bridge yoksa / admin dışı */
     }
     return {};
   }
@@ -123,7 +123,7 @@
         document.head.appendChild(s);
       });
     }
-    for (let i = 0; i < 20 && !(window.shopify && typeof window.shopify.idToken === 'function'); i += 1) {
+    for (let i = 0; i < 40 && !(window.shopify && typeof window.shopify.idToken === 'function'); i += 1) {
       await new Promise((r) => setTimeout(r, 50));
     }
   }
@@ -140,7 +140,12 @@
         ...opts.headers,
       },
     });
+    // Embedded checks: her API çağrısında Bearer session token
     let auth = await idTokenHeader();
+    if (!auth.Authorization) {
+      await ensureAppBridge(document.querySelector('meta[name="shopify-api-key"]')?.content || '');
+      auth = await idTokenHeader();
+    }
     let res = await doFetch(auth);
     if (res.status === 401 && res.headers.get('X-Shopify-Retry-Invalid-Session-Request') === '1') {
       auth = await idTokenHeader();
