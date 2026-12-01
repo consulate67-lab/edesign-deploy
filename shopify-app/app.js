@@ -386,7 +386,7 @@
         <p class="lead">${isTR
     ? 'Hazır şablon seçin veya kendi XSLT / fatura formatınızı yükleyin. Siparişle sağda önizleyin.'
     : 'Hazır şablon veya kendi XSLT dosyanız. e-Fatura / sektör filtreleri yalnız Türkiye seçiliyken görünür.'}</p>
-        ${renderXsltUploadPanel({ context: 'catalog' })}
+        ${renderXsltUploadPanel()}
         <div class="toolbar">
           <label class="field">Ülke
             <select id="country">${countryOptionsHtml()}</select>
@@ -744,27 +744,22 @@
     setStep('intro');
   }
 
-  function renderXsltUploadPanel({ context = 'catalog' } = {}) {
-    const isCatalog = context === 'catalog';
+  function renderXsltUploadPanel() {
     return `
-      <div class="xslt-upload-panel ${isCatalog ? 'xslt-upload-panel--primary' : ''}">
-        <h3>${isCatalog ? 'Kendi XSLT / fatura formatınız' : 'Mevcut XSLT düzenle'}</h3>
+      <div class="xslt-upload-panel xslt-upload-panel--primary">
+        <h3>Kendi XSLT / fatura formatınız</h3>
         <p class="lead xslt-upload-hint">
-          ${isCatalog
-    ? 'Hazır şablon yerine daha önce kullandığınız veya kendi hazırladığınız XSLT’yi seçin. Önizleme ve sonraki adımlar bu formatla ilerler.'
-    : 'Önceden indirdiğiniz XSLT’yi yeniden yükleyip düzenleyebilirsiniz.'}
+          Hazır şablon yerine daha önce kullandığınız veya kendi hazırladığınız XSLT’yi seçin.
+          Önizleme ve sonraki adımlar bu formatla ilerler.
         </p>
         <div class="xslt-upload-row">
           <label class="file-btn">
             <input type="file" id="xslt-upload" accept=".xsl,.xslt,.xml,application/xml,text/xml" hidden />
-            ${isCatalog ? 'XSLT dosyası seç (manuel)' : 'XSLT dosyası seç'}
+            XSLT dosyası seç (manuel)
           </label>
-          ${isCatalog
-    ? (state.customUploaded
-      ? '<button type="button" class="ghost" id="btn-clear-custom-xslt">Hazır şablona dön</button>'
-      : '')
-    : `<button type="button" class="ghost" id="btn-reedit" ${state.workingXslt ? '' : 'disabled'}>Editörde düzenle</button>
-          <button type="button" class="ghost" id="btn-reset-wizard">Başa dön</button>`}
+          ${state.customUploaded
+    ? '<button type="button" class="ghost" id="btn-clear-custom-xslt">Hazır şablona dön</button>'
+    : ''}
         </div>
       </div>
     `;
@@ -827,12 +822,10 @@
 
   function renderDownload() {
     const t = state.selected;
-    const uploadPanel = renderXsltUploadPanel({ context: 'download' });
     if (!t) {
       return `<section class="panel">
         <h2>Test → onay → indir</h2>
         <p class="lead">Önce Şablon adımından hazır tasarım veya kendi XSLT dosyanızı seçin.</p>
-        ${uploadPanel}
         <div class="footer-actions">
           <button type="button" id="btn-back-catalog3">Vitrine dön</button>
         </div>
@@ -869,7 +862,6 @@
             <p>${billingOn ? 'Shopify ile ödeyin ($49). Sonra son kaydettiğiniz XSLT’yi indirin — satın almadan gerçek dosya inmez.' : 'Satın alma sonrası son kaydettiğiniz XSLT’yi indirin.'}</p>
           </article>
         </div>
-        ${uploadPanel}
         <label class="approve-row">
           <input type="checkbox" id="approve-dl" ${approved ? 'checked' : ''} />
           Önizlemeyi ve test indirmeyi kontrol ettim; gerçek indirmeyi onaylıyorum.
@@ -1581,22 +1573,10 @@
       if (!file) return;
       try {
         showMsg('XSLT yükleniyor…');
-        const openEditor = state.step === 'download';
-        await loadUploadedXslt(file, { openEditor });
+        await loadUploadedXslt(file);
       } catch (err) {
         showMsg(err.message || 'XSLT yüklenemedi.', 'err');
       }
-    });
-    $('btn-reedit')?.addEventListener('click', () => {
-      if (!state.workingXslt) {
-        showMsg('Önce bir XSLT dosyası yükleyin veya düzenlemeyi kaydedin.', 'err');
-        return;
-      }
-      if (!state.selected) {
-        showMsg('Düzenleme için Şablon adımından seçim yapın.', 'err');
-        return;
-      }
-      openFullEditor();
     });
     $('btn-clear-custom-xslt')?.addEventListener('click', async () => {
       state.workingXslt = null;
@@ -1620,7 +1600,6 @@
         refreshPreviewStage();
       }
     });
-    $('btn-reset-wizard')?.addEventListener('click', () => resetWizard());
   }
 
   function render() {
