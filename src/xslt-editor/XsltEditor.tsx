@@ -2733,8 +2733,8 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
         return [...groups];
     }, [catalogStatus, xsltSearch, locale]);
     const [catalogOpen, setCatalogOpen] = useState<Record<string, boolean>>({});
-    // Kendi XSLT’de önceki şablonun bölüm çizgileri ortada kalmasın
-    const [bandsVisible, setBandsVisible] = useState(!customUpload);
+    // Kendi XSLT’de bantlar açık kalır; konum ayrı anahtarda (eski şablon bandı sızmasın)
+    const [bandsVisible, setBandsVisible] = useState(true);
     const bandsVisibleRef = useRef(bandsVisible);
     bandsVisibleRef.current = bandsVisible;
     const [bandLayout, setBandLayout] = useState<DesignBandLayout>(() => (
@@ -2744,8 +2744,7 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
     bandLayoutRef.current = bandLayout;
     useEffect(() => {
         if (customUpload) {
-            setBandLayout({ ...DEFAULT_BAND_LAYOUT });
-            setBandsVisible(false);
+            setBandLayout(loadBandLayout('custom-upload'));
             return;
         }
         setBandLayout(loadBandLayout(design.id ?? bandStorageId));
