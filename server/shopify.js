@@ -761,19 +761,19 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
             how_to: [
                 {
                     title: 'Şablon seçin',
-                    body: 'E-ticaret sektörüne uygun hazır e-fatura / irsaliye tasarımını seçin.',
+                    body: 'Hazır e-fatura / irsaliye tasarımını seçin.',
+                },
+                {
+                    title: 'Siparişle önizleyin',
+                    body: 'Mağazanızdaki gerçek sipariş numarasını seçin; fatura o siparişin kalemleri ve tutarlarıyla sağda görünür. Sipariş yoksa örnek veri kullanılır.',
                 },
                 {
                     title: 'Markanızı uygulayın',
-                    body: 'Shopify mağaza bilgileriniz (ünvan, telefon, e-posta, adres) otomatik gelir; banka/IBAN ekleyebilirsiniz.',
-                },
-                {
-                    title: 'İsterseniz detaylı düzenleyin',
-                    body: 'Daha fazla değişiklik için edXdocu tam editörünü bu panelde açabilirsiniz.',
+                    body: 'Ünvan, logo, renk ve banka bilgilerinizi ekleyin; isterseniz tam editörde ince ayar yapın.',
                 },
                 {
                     title: 'XSLT indirin',
-                    body: 'Dosyayı indirip kendi e-fatura entegratörünüze yükleyin. Shopify siparişlerini otomatik göndermez.',
+                    body: 'Onay / satın alma sonrası dosyayı indirip e-fatura entegratörünüze yükleyin.',
                 },
             ],
         });
@@ -914,8 +914,15 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
         if (!shop) return res.status(400).json({ error: 'shop gerekli.', orders: [] });
         try {
             const token = await ensureOfflineToken(req, shop);
-            const orders = await listShopifyOrders({ shop, accessToken: token, first: 30 });
-            res.json({ orders, shop });
+            const orders = await listShopifyOrders({ shop, accessToken: token, first: 50 });
+            res.json({
+                orders,
+                shop,
+                default_order_id: orders[0]?.id || null,
+                hint: orders.length
+                    ? 'Listeden sipariş seçerek faturanın gerçek veriyle nasıl duracağını önizleyin.'
+                    : 'Henüz sipariş yok; örnek XML kullanılır.',
+            });
         } catch (e) {
             console.warn('[shopify] orders list:', e.message || e);
             res.json({
@@ -984,7 +991,7 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
         const supplier = supplierFromRequest(req, shopProfile);
         meta.shop_profile = shopProfile;
 
-        const orderId = optionalText(req.query.order_id, 128);
+        const orderId = optionalText(req.query.order_id, 200);
         let orderWarning = null;
         if (orderId) {
             const shop = uiShop(req);

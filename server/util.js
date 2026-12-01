@@ -14,7 +14,18 @@ export const cleanText = (value, max) => {
 /** Boş bırakılabilen metin alanı: geçerliyse kırpılmış metin (veya ''), değilse null. */
 export const optionalText = (value, max) => {
     if (value === undefined || value === null) return '';
-    if (typeof value !== 'string') return null;
+    if (typeof value !== 'string') {
+        // Express query bazen sayı / dizi gelebilir (Shopify order id)
+        if (typeof value === 'number' || typeof value === 'bigint') {
+            const text = String(value);
+            return text.length <= max ? text : null;
+        }
+        if (Array.isArray(value) && value[0] != null) {
+            const text = String(value[0]).trim();
+            return text.length <= max ? text : null;
+        }
+        return null;
+    }
     const text = value.trim();
     return text.length <= max ? text : null;
 };

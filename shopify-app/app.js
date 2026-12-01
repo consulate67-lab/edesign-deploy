@@ -14,6 +14,7 @@
     templates: [],
     selected: null,
     previewHtml: '',
+    previewXml: '',
     previewBusy: false,
     previewWarning: '',
     bootstrap: null,
@@ -235,20 +236,41 @@
   }
 
   function orderOptionsHtml() {
-    return [
-      '<option value="">Örnek XML (sipariş yok)</option>',
+    const opts = [
+      '<option value="">Örnek veri (varsayılan)</option>',
       ...(state.orders || []).map((o) => {
-        const label = `${o.name || o.id} · ${o.total || ''} ${o.currency || ''} · ${o.customer || ''}`.trim();
+        const when = o.created_at ? String(o.created_at).slice(0, 10) : '';
+        const label = [o.name || o.id, o.customer, o.total && `${o.total} ${o.currency || ''}`.trim(), when]
+          .filter(Boolean)
+          .join(' · ');
         return `<option value="${escapeHtml(o.id)}">${escapeHtml(label)}</option>`;
       }),
-    ].join('');
+    ];
+    return opts.join('');
+  }
+
+  function orderHintHtml() {
+    if (state.ordersWarning) {
+      return `<p class="meta" style="margin:6px 0 0">Sipariş listesi: ${escapeHtml(state.ordersWarning)}</p>`;
+    }
+    if (!state.shop) {
+      return '<p class="meta" style="margin:6px 0 0">Mağaza oturumu yok; örnek veri kullanılır.</p>';
+    }
+    if (!(state.orders || []).length) {
+      return '<p class="meta" style="margin:6px 0 0">Kayıtlı sipariş yok — örnek XML ile önizlenir. Mağazada sipariş oluşunca burada listelenir.</p>';
+    }
+    if (state.orderId) {
+      const o = state.orders.find((x) => String(x.id) === String(state.orderId));
+      return `<p class="meta" style="margin:6px 0 0">Önizleme: <strong>${escapeHtml(o?.name || 'seçili sipariş')}</strong> verisi faturaya işleniyor.</p>`;
+    }
+    return '<p class="meta" style="margin:6px 0 0">Örnek veri seçili. Gerçek sipariş seçerek faturanın nasıl duracağını görün.</p>';
   }
 
   function previewStageHtml() {
     if (!state.selected) {
-      return '<div class="preview-placeholder">Soldan şablon seçin. İsterseniz üstten Shopify siparişi seçerek kalemleri önizleyin.</div>';
+      return '<div class="preview-placeholder">Soldan şablon seçin; üstten sipariş numarası seçerek faturanın gerçek siparişle nasıl görüneceğine bakın.</div>';
     }
-    if (state.previewBusy) return '<div class="preview-placeholder">Önizleme hazırlanıyor…</div>';
+    if (state.previewBusy) return '<div class="preview-placeholder">Sipariş / şablon önizlemesi hazırlanıyor…</div>';
     return `<iframe class="preview-frame" title="Şablon önizleme" srcdoc="${escapeHtml(state.previewHtml || '<p style=padding:16px;font-family:sans-serif>Önizleme yok</p>')}"></iframe>`;
   }
 
@@ -331,11 +353,12 @@
             <select id="country">${countryOptionsHtml()}</select>
           </label>
           ${isTR ? `<label class="field">Sektör<select id="sector">${sectorOptionsHtml()}</select></label>` : ''}
-          <label class="field grow">Sipariş (önizleme)
+          <label class="field grow">Shopify siparişi (fatura önizlemesi)
             <select id="order-pick">${orderOptionsHtml()}</select>
           </label>
           <button type="button" class="ghost" id="btn-reload">Yenile</button>
         </div>
+        ${orderHintHtml()}
         ${isTR ? `<div class="tabs" id="doc-tabs">${tabs}</div>` : ''}
         <div class="catalog-split">
           <div class="catalog-list"><div class="grid grid-compact">${cards}</div></div>
@@ -434,10 +457,11 @@
               <label class="field span2">veya logo dosyası
                 <input id="logo_file" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" />
               </label>
-              <label class="field span2">Sipariş (önizleme)
+              <label class="field span2">Shopify siparişi (editörden önce fatura görünümü)
                 <select id="order-pick">${orderOptionsHtml()}</select>
               </label>
             </div>
+            ${orderHintHtml()}
             <div class="preview-box" id="logo-preview">Logo seçerseniz burada görünür.</div>
             <div class="footer-actions" style="margin-top:14px">
               <button type="button" class="ghost" id="btn-back-catalog2">Geri</button>
@@ -448,7 +472,7 @@
             </div>
           </div>
           <aside class="catalog-preview">
-            <div class="preview-head"><strong>Canlı önizleme</strong></div>
+            <div class="preview-head"><strong>Canlı önizleme · sipariş verisi</strong></div>
             ${warn}
             <div class="preview-stage" id="preview-stage">${previewStageHtml()}</div>
           </aside>
@@ -524,8 +548,9 @@
       readCustomizeForm();
       await loadShopProfile();
       const src = await api(tplApi(state.selected.id, `/preview-source${supplierQuery()}`));
-      let xml = state.workingXml || src.xml || '';
-      if (state.workingXml) {
+      // Editör, vitrindeki sipariş önizlemesiyle aynı XML’i görsün
+      let xml = state.previewXml || src.xml || state.workingXml || '';
+      if (!state.orderId && state.workingXml) {
         try {
           const patched = await api('/api/shopify/ui/patch-xml', {
             method: 'POST',
@@ -533,7 +558,7 @@
           });
           xml = patched.xml || xml;
         } catch {
-          /* keep working xml */
+          /* keep */
         }
       }
       let galleryId = state.selected.id;
@@ -704,9 +729,18 @@
       const data = await api('/api/shopify/ui/orders');
       state.orders = data.orders || [];
       state.ordersWarning = data.warning || '';
-      if (state.orderId && !state.orders.some((o) => o.id === state.orderId)) {
+      if (state.orderId && !state.orders.some((o) => String(o.id) === String(state.orderId))) {
         state.orderId = '';
         sessionStorage.removeItem('edx_shopify_order');
+      }
+      // Varsayılan: en son sipariş — kullanıcı isterse "Örnek veri"ye döner
+      if (!state.orderId && state.orders.length) {
+        state.orderId = state.orders[0].id;
+        try {
+          sessionStorage.setItem('edx_shopify_order', state.orderId);
+        } catch {
+          /* ignore */
+        }
       }
     } catch (e) {
       state.orders = [];
@@ -734,6 +768,7 @@
   async function loadPreview(template) {
     if (!template) {
       state.previewHtml = '';
+      state.previewXml = '';
       state.previewBusy = false;
       state.previewWarning = '';
       return;
@@ -746,10 +781,15 @@
       if (!data.xslt && !state.workingXslt) throw new Error('XSLT yok');
       if (data.order_warning) state.previewWarning = data.order_warning;
       if (data.shop_profile) applyShopProfile(data.shop_profile);
+      if (data.order_name) {
+        state.previewWarning = state.previewWarning
+          || `Sipariş ${data.order_name} faturaya işlendi.`;
+      }
 
       let xslt = state.workingXslt || data.xslt;
+      // Sipariş seçiliyse API’den gelen UBL XML öncelikli (eski workingXml siparişi ezmesin)
       let xml = data.xml || '';
-      if (state.workingXml) {
+      if (!state.orderId && state.workingXml) {
         try {
           const patched = await api('/api/shopify/ui/patch-xml', {
             method: 'POST',
@@ -760,7 +800,6 @@
           xml = state.workingXml;
         }
       }
-      // Form markasını önizlemeye yansıt (logo / renk / banka)
       if (!state.workingXslt && xslt && (logoPayload() || state.form.accent || state.form.company_name)) {
         try {
           xslt = await applyBrandToXslt(xslt);
@@ -768,6 +807,7 @@
           /* entitlement / ağ — ham şablonla devam */
         }
       }
+      state.previewXml = xml;
       state.previewHtml = transformPreview(xslt, xml);
     } catch (e) {
       state.previewHtml = `<!DOCTYPE html><html><body style="font-family:sans-serif;padding:16px;color:#b91c1c">Önizleme alınamadı: ${escapeHtml(e.message)}</body></html>`;
@@ -1239,6 +1279,12 @@
     $('btn-reload')?.addEventListener('click', async () => {
       await loadOrders();
       await loadTemplates();
+      if (state.selected) {
+        await loadPreview(state.selected);
+        refreshPreviewStage();
+      } else {
+        render();
+      }
     });
 
     document.querySelectorAll('[data-doc]').forEach((btn) => {
