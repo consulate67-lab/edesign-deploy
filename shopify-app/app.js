@@ -92,6 +92,17 @@
     return h;
   }
 
+  function isEmbeddedAdmin() {
+    try {
+      if (window.shopify && typeof window.shopify.idToken === 'function') return true;
+      if (window.top !== window.self) return true;
+    } catch {
+      // cross-origin parent → admin iframe
+      return true;
+    }
+    return false;
+  }
+
   async function idTokenHeader() {
     try {
       if (window.shopify && typeof window.shopify.idToken === 'function') {
@@ -111,27 +122,23 @@
       const m = document.createElement('meta');
       m.name = 'shopify-api-key';
       m.content = apiKey;
-      document.head.appendChild(m);
+      // CDN script’ten önce olmalı
+      const bridge = document.querySelector('script[src*="shopifycloud/app-bridge"]');
+      document.head.insertBefore(m, bridge || document.head.firstChild);
     }
+    // CDN script zaten index.html’de — ikinci kez yükleme (telemetriyi bozar)
     if (!window.shopify) {
-      await new Promise((resolve) => {
-        const existing = document.querySelector('script[src*="shopifycloud/app-bridge"]');
-        if (existing) {
+      const existing = document.querySelector('script[src*="shopifycloud/app-bridge"]');
+      if (existing) {
+        await new Promise((resolve) => {
           if (window.shopify) return resolve();
-          existing.addEventListener('load', () => resolve());
-          existing.addEventListener('error', () => resolve());
-          setTimeout(resolve, 1500);
-          return;
-        }
-        const s = document.createElement('script');
-        s.src = 'https://cdn.shopify.com/shopifycloud/app-bridge.js';
-        s.async = true;
-        s.onload = () => resolve();
-        s.onerror = () => resolve();
-        document.head.appendChild(s);
-      });
+          existing.addEventListener('load', () => resolve(), { once: true });
+          existing.addEventListener('error', () => resolve(), { once: true });
+          setTimeout(resolve, 2000);
+        });
+      }
     }
-    for (let i = 0; i < 40 && !(window.shopify && typeof window.shopify.idToken === 'function'); i += 1) {
+    for (let i = 0; i < 60 && !(window.shopify && typeof window.shopify.idToken === 'function'); i += 1) {
       await new Promise((r) => setTimeout(r, 50));
     }
   }
@@ -148,16 +155,20 @@
         ...opts.headers,
       },
     });
-    // Embedded checks: her API çağrısında Bearer session token
+    // Embedded checks: Bearer zorunlu — token’sız istek telemetriyi geçirmez
     let auth = await idTokenHeader();
     if (!auth.Authorization) {
       await ensureAppBridge(document.querySelector('meta[name="shopify-api-key"]')?.content || '');
       auth = await idTokenHeader();
     }
+    if (!auth.Authorization && isEmbeddedAdmin()) {
+      throw new Error('Shopify oturum token alınamadı. Uygulamayı Admin → Apps → EdXDocu içinden açıp yenileyin.');
+    }
     let res = await doFetch(auth);
     if (res.status === 401 && res.headers.get('X-Shopify-Retry-Invalid-Session-Request') === '1') {
       auth = await idTokenHeader();
-      if (auth.Authorization) res = await doFetch(auth);
+      if (!auth.Authorization) throw new Error('Shopify oturum token yenilenemedi.');
+      res = await doFetch(auth);
     }
     const ct = res.headers.get('content-type') || '';
     if (ct.includes('json')) {
@@ -167,6 +178,18 @@
     }
     if (!res.ok) throw new Error((await res.text()) || res.statusText);
     return res;
+  }
+
+  /** Partner embedded check’in gördüğü açık Bearer isteği */
+  async function pingSessionToken() {
+    if (!isEmbeddedAdmin()) return false;
+    await ensureAppBridge(document.querySelector('meta[name="shopify-api-key"]')?.content || '');
+    const auth = await idTokenHeader();
+    if (!auth.Authorization) return false;
+    const res = await fetch(`/api/shopify/ui/session-ping?shop=${encodeURIComponent(state.shop || '')}`, {
+      headers: { Accept: 'application/json', ...shopHeaders(), ...auth },
+    });
+    return res.ok;
   }
 
   function tplApi(id, suffix) {
@@ -1621,6 +1644,15 @@
       if (state.shop) sessionStorage.setItem('edx_shopify_shop', state.shop);
       const metaKey = document.querySelector('meta[name="shopify-api-key"]')?.content?.trim();
       if (metaKey) await ensureAppBridge(metaKey);
+
+      // Partner “session tokens” check: açık Authorization: Bearer isteği
+      try {
+        const ok = await pingSessionToken();
+        if (ok) console.info('[shopify] session-ping ok (Bearer)');
+        else if (isEmbeddedAdmin()) console.warn('[shopify] session-ping: token yok');
+      } catch (e) {
+        console.warn('[shopify] session-ping', e?.message || e);
+      }
 
       state.bootstrap = await api('/api/shopify/ui/bootstrap');
       if (!state.shop && state.bootstrap.shop) state.shop = state.bootstrap.shop;

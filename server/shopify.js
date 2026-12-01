@@ -718,6 +718,16 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
     // Geriye dönük alias
     const optionalShopifyIdToken = shopifyIdToken({ required: false });
 
+    // Embedded check probe: istemci açılışta Bearer ile buraya vurur (token-exchange yetmez)
+    app.get('/api/shopify/ui/session-ping', shopifyIdToken({ required: true }), (req, res) => {
+        res.json({
+            ok: true,
+            shop: uiShop(req) || null,
+            session: Boolean(req.shopifySession),
+            dest: req.shopifySession?.dest || null,
+        });
+    });
+
     // Embedded checks: bootstrap dahil UI isteklerinde session token doğrulansın
     app.get('/api/shopify/ui/bootstrap', shopifyIdToken({ required: requireSession }), async (req, res) => {
         try {

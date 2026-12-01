@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <!-- Embedded checks: meta hemen CDN App Bridge’ten önce (Shopify telemetrisi bunu arar) -->
   <meta name="shopify-api-key" content="%%SHOPIFY_API_KEY%%" />
+  <script src="https://cdn.shopify.com/shopifycloud/app-bridge.js"></script>
   <title>edXdocu — Hazır fatura şablonları</title>
   <!-- Mutlak yollar: App URL /shopify (slash’siz) olunca ./styles.css kökte 404 oluyordu. -->
   <base href="/shopify/" />
   <link rel="stylesheet" href="/shopify/styles.css" />
-  <!-- App Store embedded check: App Bridge from Shopify CDN -->
-  <script src="https://cdn.shopify.com/shopifycloud/app-bridge.js"></script>
 </head>
 <body>
   <!-- Shopify admin sol menü (statik Partner menü yerine App Bridge web component) -->
