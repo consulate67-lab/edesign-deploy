@@ -60,6 +60,7 @@
     shopWarning: '',
     workingXslt: null,
     workingXml: null,
+    customUploaded: false, // vitrinde kendi XSLT / fatura formatı seçildi
     previewTimer: null,
     purchased: false,
   };
@@ -268,9 +269,11 @@
 
   function previewStageHtml() {
     if (!state.selected) {
-      return '<div class="preview-placeholder">Soldan şablon seçin; üstten sipariş numarası seçerek faturanın gerçek siparişle nasıl görüneceğine bakın.</div>';
+      return '<div class="preview-placeholder">Soldan hazır şablon seçin veya kendi XSLT dosyanızı yükleyin; üstten sipariş seçerek faturanın nasıl görüneceğine bakın.</div>';
     }
-    if (state.previewBusy) return '<div class="preview-placeholder">Sipariş / şablon önizlemesi hazırlanıyor…</div>';
+    if (state.previewBusy) {
+      return `<div class="preview-placeholder">${state.customUploaded ? 'Kendi XSLT’nizle' : 'Sipariş / şablon'} önizlemesi hazırlanıyor…</div>`;
+    }
     return `<iframe class="preview-frame" title="Şablon önizleme" srcdoc="${escapeHtml(state.previewHtml || '<p style=padding:16px;font-family:sans-serif>Önizleme yok</p>')}"></iframe>`;
   }
 
@@ -282,8 +285,8 @@
       <section class="panel">
         <h2>Hazır e-fatura şablonları</h2>
         <p class="lead">
-          Shopify mağazanız için hazır XSLT tasarım seçin, siparişinizle önizleyin, markanızı uygulayın.
-          Önce test indirin; onayladıktan sonra gerçek dosyayı alın.
+          Shopify mağazanız için hazır XSLT seçin veya kendi fatura formatınızı (XSLT) yükleyin;
+          siparişinizle önizleyin, markanızı uygulayın. Önce test indirin; onayladıktan sonra gerçek dosyayı alın.
         </p>
         ${reinstall ? `
           <div class="preview-warn" style="margin-bottom:14px">
@@ -317,9 +320,21 @@
 
   function renderCatalog() {
     const isTR = state.country === 'TR';
+    const customCard = state.customUploaded && state.selected?.custom
+      ? `
+          <article class="card selected custom-xslt-card" data-id="custom-upload">
+            <h3>${escapeHtml(state.selected.name)}</h3>
+            <div class="meta">Kendi fatura formatınız · yüklenen XSLT</div>
+            <div class="meta clamp">Manuel seçim — önizleme ve düzenleme bu XSLT ile yapılır.</div>
+            <div class="card-foot">
+              <div class="price">${priceLabel(state.selected.price_cents)}</div>
+              <button type="button" disabled>Seçili</button>
+            </div>
+          </article>`
+      : '';
     const cards = state.templates.length
       ? state.templates.map((t) => {
-          const sel = String(state.selected?.id) === String(t.id);
+          const sel = !state.customUploaded && String(state.selected?.id) === String(t.id);
           return `
           <article class="card ${sel ? 'selected' : ''}" data-id="${escapeHtml(String(t.id))}">
             <h3>${escapeHtml(t.name)}</h3>
@@ -331,7 +346,7 @@
             </div>
           </article>`;
         }).join('')
-      : `<div class="empty">Bu filtre için şablon yok. Ülke veya filtreleri değiştirin.</div>`;
+      : (customCard ? '' : `<div class="empty">Bu filtre için şablon yok. Ülke veya filtreleri değiştirin — ya da kendi XSLT dosyanızı yükleyin.</div>`);
 
     const tabs = isTR
       ? (state.docTypes || []).map((d) => `
@@ -346,8 +361,9 @@
       <section class="panel catalog-panel">
         <h2>Şablon vitrini</h2>
         <p class="lead">${isTR
-    ? 'Türkiye e-Fatura / e-Arşiv / e-İrsaliye. Sektör ve sipariş seçerek sağda önizleyin.'
-    : 'Ülkenize uygun hazır şablonlar. e-Fatura / sektör filtreleri yalnız Türkiye seçiliyken görünür.'}</p>
+    ? 'Hazır şablon seçin veya kendi XSLT / fatura formatınızı yükleyin. Siparişle sağda önizleyin.'
+    : 'Hazır şablon veya kendi XSLT dosyanız. e-Fatura / sektör filtreleri yalnız Türkiye seçiliyken görünür.'}</p>
+        ${renderXsltUploadPanel({ context: 'catalog' })}
         <div class="toolbar">
           <label class="field">Ülke
             <select id="country">${countryOptionsHtml()}</select>
@@ -361,11 +377,13 @@
         ${orderHintHtml()}
         ${isTR ? `<div class="tabs" id="doc-tabs">${tabs}</div>` : ''}
         <div class="catalog-split">
-          <div class="catalog-list"><div class="grid grid-compact">${cards}</div></div>
+          <div class="catalog-list"><div class="grid grid-compact">${customCard}${cards}</div></div>
           <aside class="catalog-preview">
             <div class="preview-head">
               <strong>${state.selected ? escapeHtml(state.selected.name) : 'Önizleme'}</strong>
-              ${state.selected ? `<span class="meta">${escapeHtml(docTypeLabel(state.selected.doc_type_id || state.selected.module_id))}</span>` : ''}
+              ${state.selected
+    ? `<span class="meta">${state.customUploaded ? 'Kendi XSLT' : escapeHtml(docTypeLabel(state.selected.doc_type_id || state.selected.module_id))}</span>`
+    : ''}
             </div>
             ${warn}
             <div class="preview-stage" id="preview-stage">${previewStageHtml()}</div>
@@ -685,6 +703,7 @@
     state.downloadApproved = false;
     state.workingXslt = null;
     state.workingXml = null;
+    state.customUploaded = false;
     state.previewHtml = '';
     state.previewXml = '';
     state.previewWarning = '';
@@ -695,33 +714,39 @@
     clearWorkSession();
     showMsg(
       message
-        || 'Başa döndünüz. Yeni şablon seçebilir veya İndir adımında mevcut XSLT yükleyebilirsiniz.',
+        || 'Başa döndünüz. Şablon vitrininden hazır tasarım veya kendi XSLT dosyanızı seçebilirsiniz.',
       'ok',
     );
     setStep('intro');
   }
 
-  function renderXsltUploadPanel() {
+  function renderXsltUploadPanel({ context = 'catalog' } = {}) {
+    const isCatalog = context === 'catalog';
     return `
-      <div class="xslt-upload-panel">
-        <h3>Mevcut XSLT düzenle</h3>
+      <div class="xslt-upload-panel ${isCatalog ? 'xslt-upload-panel--primary' : ''}">
+        <h3>${isCatalog ? 'Kendi XSLT / fatura formatınız' : 'Mevcut XSLT düzenle'}</h3>
         <p class="lead xslt-upload-hint">
-          Önceden indirdiğiniz veya hazırladığınız XSLT dosyasını yükleyin.
-          Şablon yerine bu dosya üzerinden düzenlemeye devam edilir.
+          ${isCatalog
+    ? 'Hazır şablon yerine daha önce kullandığınız veya kendi hazırladığınız XSLT’yi seçin. Önizleme ve sonraki adımlar bu formatla ilerler.'
+    : 'Önceden indirdiğiniz XSLT’yi yeniden yükleyip düzenleyebilirsiniz.'}
         </p>
         <div class="xslt-upload-row">
           <label class="file-btn">
             <input type="file" id="xslt-upload" accept=".xsl,.xslt,.xml,application/xml,text/xml" hidden />
-            XSLT dosyası seç
+            ${isCatalog ? 'XSLT dosyası seç (manuel)' : 'XSLT dosyası seç'}
           </label>
-          <button type="button" class="ghost" id="btn-reedit" ${state.workingXslt ? '' : 'disabled'}>Editörde düzenle</button>
-          <button type="button" class="ghost" id="btn-reset-wizard">Başa dön</button>
+          ${isCatalog
+    ? (state.customUploaded
+      ? '<button type="button" class="ghost" id="btn-clear-custom-xslt">Hazır şablona dön</button>'
+      : '')
+    : `<button type="button" class="ghost" id="btn-reedit" ${state.workingXslt ? '' : 'disabled'}>Editörde düzenle</button>
+          <button type="button" class="ghost" id="btn-reset-wizard">Başa dön</button>`}
         </div>
       </div>
     `;
   }
 
-  async function loadUploadedXslt(file) {
+  async function loadUploadedXslt(file, { openEditor = false } = {}) {
     if (!file) return;
     const text = await file.text();
     const trimmed = String(text || '').trim();
@@ -729,47 +754,60 @@
       throw new Error('Geçerli bir XSLT (.xsl / .xslt) dosyası seçin.');
     }
     const base = (file.name || 'yüklenen-tasarım').replace(/\.(xslt?|xml)$/i, '');
+
+    if (!state.templates.length) await loadTemplates();
+    const carrier = (!state.selected?.custom && state.selected)
+      || state.templates[0]
+      || null;
+    if (!carrier?.id) {
+      throw new Error('XSLT yüklendi ancak ücretlendirme için katalogda şablon yok. Filtreleri genişletip tekrar deneyin.');
+    }
+
     state.workingXslt = trimmed;
+    state.customUploaded = true;
     state.downloadApproved = false;
+    state.purchased = false;
+    state.selected = {
+      ...carrier,
+      name: `${base} (kendi formatınız)`,
+      custom: true,
+      sector_label: 'Manuel XSLT',
+      description: 'Yüklediğiniz XSLT — kendi fatura formatınız.',
+    };
+
     try {
       sessionStorage.setItem('edx_shopify_editor_work', JSON.stringify({
         xslt: trimmed,
         xml: state.workingXml || '',
         name: base,
+        custom: true,
         savedAt: Date.now(),
       }));
     } catch {
       /* ignore */
     }
 
-    if (!state.selected) {
-      if (!state.templates.length) await loadTemplates();
-      if (state.templates[0]) {
-        state.selected = { ...state.templates[0] };
-        state.purchased = false;
-      } else {
-        showMsg('XSLT yüklendi; katalog boş olduğu için şablon bağlanamadı. Vitrinden bir şablon seçin.', 'err');
-        render();
-        return;
-      }
+    showMsg(`“${base}” seçildi — önizleme kendi fatura formatınızla güncellendi.`, 'ok');
+
+    if (openEditor) {
+      setStep('customize');
+      await openFullEditor();
+      return;
     }
 
-    state.selected = {
-      ...state.selected,
-      name: `${base} (yüklenen)`,
-    };
-    showMsg(`“${base}” yüklendi — editörde düzenleyebilirsiniz.`, 'ok');
-    setStep('customize');
-    await openFullEditor();
+    if (state.step !== 'catalog') setStep('catalog');
+    else render();
+    await loadPreview(state.selected);
+    refreshPreviewStage();
   }
 
   function renderDownload() {
     const t = state.selected;
-    const uploadPanel = renderXsltUploadPanel();
+    const uploadPanel = renderXsltUploadPanel({ context: 'download' });
     if (!t) {
       return `<section class="panel">
         <h2>Test → onay → indir</h2>
-        <p class="lead">Şablon seçmeden de mevcut bir XSLT yükleyebilirsiniz; ücretlendirme için uygun bir şablon otomatik bağlanır.</p>
+        <p class="lead">Önce Şablon adımından hazır tasarım veya kendi XSLT dosyanızı seçin.</p>
         ${uploadPanel}
         <div class="footer-actions">
           <button type="button" id="btn-back-catalog3">Vitrine dön</button>
@@ -1080,6 +1118,7 @@
         selected: state.selected,
         workingXslt: state.workingXslt,
         workingXml: state.workingXml,
+        customUploaded: state.customUploaded,
         form: state.form,
         shop: state.shop,
         downloadApproved: state.downloadApproved,
@@ -1099,6 +1138,7 @@
       if (ctx.selected) state.selected = ctx.selected;
       if (ctx.workingXslt) state.workingXslt = ctx.workingXslt;
       if (ctx.workingXml) state.workingXml = ctx.workingXml;
+      if (ctx.customUploaded) state.customUploaded = true;
       if (ctx.form && typeof ctx.form === 'object') state.form = { ...state.form, ...ctx.form };
       if (ctx.shop && !state.shop) state.shop = ctx.shop;
       if (ctx.downloadApproved) state.downloadApproved = true;
@@ -1247,8 +1287,20 @@
       if (Array.isArray(data.doc_types) && data.doc_types.length) state.docTypes = data.doc_types;
       if (Array.isArray(data.sectors)) state.sectors = data.sectors;
       if (Array.isArray(data.countries) && data.countries.length) state.countries = data.countries;
-      if (state.selected) {
+      if (state.selected && !state.selected.custom && !state.customUploaded) {
         state.selected = state.templates.find((t) => String(t.id) === String(state.selected.id)) || null;
+      } else if (state.selected?.custom && state.customUploaded) {
+        // Manuel XSLT: ücretlendirme taşıyıcısı katalogda kalsın, isim/custom korunsun
+        const carrier = state.templates.find((t) => String(t.id) === String(state.selected.id));
+        if (carrier) {
+          state.selected = {
+            ...carrier,
+            name: state.selected.name,
+            custom: true,
+            sector_label: state.selected.sector_label || 'Manuel XSLT',
+            description: state.selected.description,
+          };
+        }
       }
       showMsg(state.templates.length ? `${state.templates.length} şablon` : 'Katalog boş.', state.templates.length ? '' : 'err');
       render();
@@ -1422,6 +1474,7 @@
         state.downloadApproved = false;
         state.workingXslt = null;
         state.workingXml = null;
+        state.customUploaded = false;
         try {
           sessionStorage.removeItem('edx_shopify_editor_work');
         } catch {
@@ -1504,7 +1557,8 @@
       if (!file) return;
       try {
         showMsg('XSLT yükleniyor…');
-        await loadUploadedXslt(file);
+        const openEditor = state.step === 'download';
+        await loadUploadedXslt(file, { openEditor });
       } catch (err) {
         showMsg(err.message || 'XSLT yüklenemedi.', 'err');
       }
@@ -1515,10 +1569,32 @@
         return;
       }
       if (!state.selected) {
-        showMsg('Düzenleme için bir şablon seçili olmalı.', 'err');
+        showMsg('Düzenleme için Şablon adımından seçim yapın.', 'err');
         return;
       }
       openFullEditor();
+    });
+    $('btn-clear-custom-xslt')?.addEventListener('click', async () => {
+      state.workingXslt = null;
+      state.workingXml = null;
+      state.customUploaded = false;
+      state.downloadApproved = false;
+      state.purchased = false;
+      try {
+        sessionStorage.removeItem('edx_shopify_editor_work');
+      } catch {
+        /* ignore */
+      }
+      if (state.selected?.custom) {
+        const id = state.selected.id;
+        state.selected = state.templates.find((t) => String(t.id) === String(id)) || state.templates[0] || null;
+      }
+      showMsg('Hazır şablon seçimine döndünüz.', 'ok');
+      render();
+      if (state.selected) {
+        await loadPreview(state.selected);
+        refreshPreviewStage();
+      }
     });
     $('btn-reset-wizard')?.addEventListener('click', () => resetWizard());
   }
