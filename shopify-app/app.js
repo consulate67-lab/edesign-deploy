@@ -807,6 +807,7 @@
     }
 
     showMsg(`“${base}” seçildi — önizleme kendi fatura formatınızla güncellendi.`, 'ok');
+    await refreshEntitlement();
 
     if (openEditor) {
       setStep('customize');
@@ -870,7 +871,7 @@
           <button type="button" class="ghost" id="btn-back-customize">Geri</button>
           <div class="right">
             <button type="button" class="ghost" id="btn-dl-test">Test indir (ücretsiz)</button>
-            <button type="button" class="ghost" id="btn-purchase" ${approved ? '' : 'disabled'}>${billingOn ? 'Satın al (Shopify $49)' : 'Satın al (test)'}</button>
+            <button type="button" class="ghost" id="btn-purchase" ${state.purchased ? 'disabled' : (approved ? '' : 'disabled')} title="${state.purchased ? 'Bu şablon için hak zaten açık' : ''}">${state.purchased ? 'Hak açık' : (billingOn ? 'Satın al (Shopify $49)' : 'Satın al (test)')}</button>
             <button type="button" id="btn-dl-raw" ${state.purchased ? '' : 'disabled'} title="${state.purchased ? 'Son kaydedilen XSLT' : 'Önce satın alın'}">İndir</button>
           </div>
         </div>
@@ -1164,6 +1165,20 @@
     }
   }
 
+  async function refreshEntitlement() {
+    if (!state.selected?.id) return false;
+    try {
+      const r = await api(tplApi(state.selected.id, '/entitled'));
+      if (r.entitled || r.free_download) {
+        state.purchased = true;
+        return true;
+      }
+    } catch {
+      /* soft — ağ / oturum */
+    }
+    return Boolean(state.purchased);
+  }
+
   async function purchaseFromEditor(galleryId) {
     const id = galleryId || state.selected?.id;
     if (!id) {
@@ -1172,6 +1187,13 @@
     }
     if (!state.shop) {
       showMsg('Mağaza bilgisi yok. Uygulamayı Shopify içinden açın.', 'err');
+      return;
+    }
+    // Zaten haklıysa Billing’e gitme
+    if (await refreshEntitlement()) {
+      state.fullEditor = false;
+      setStep('download');
+      showMsg('Hak açık — gerçek XSLT’yi indirebilirsiniz.', 'ok');
       return;
     }
     persistCheckoutContext(id);
@@ -1191,7 +1213,7 @@
       state.purchased = true;
       state.fullEditor = false;
       setStep('download');
-      showMsg(r.already_entitled ? 'Bu şablon için hak zaten açık.' : 'Test hakkı açıldı; indirebilirsiniz.', 'ok');
+      showMsg(r.already_entitled ? 'Hak açık — gerçek XSLT’yi indirebilirsiniz.' : 'Test hakkı açıldı; indirebilirsiniz.', 'ok');
       return;
     }
     state.purchased = true;
@@ -1200,6 +1222,10 @@
 
   async function purchase() {
     if (!state.selected) return;
+    if (state.purchased) {
+      showMsg('Hak açık — gerçek XSLT’yi indirebilirsiniz.', 'ok');
+      return;
+    }
     if (!state.downloadApproved) {
       showMsg('Önce testi onaylayın.', 'err');
       return;
@@ -1414,9 +1440,10 @@
     });
     $('btn-open-editor')?.addEventListener('click', () => openFullEditor());
     $('btn-close-editor')?.addEventListener('click', () => closeEditorAndSync());
-    $('btn-to-download')?.addEventListener('click', () => {
+    $('btn-to-download')?.addEventListener('click', async () => {
       readCustomizeForm();
       state.fullEditor = false;
+      await refreshEntitlement();
       setStep('download');
     });
 
@@ -1499,6 +1526,7 @@
         if (state.selected?.accent && /^#/.test(state.selected.accent)) {
           state.form.accent = state.selected.accent;
         }
+        await refreshEntitlement();
         render();
         if (state.selected) {
           await loadPreview(state.selected);
@@ -1674,6 +1702,7 @@
         if ((state.step === 'customize' || state.step === 'download') && !state.selected && state.templates[0]) {
           state.selected = state.templates[0];
         }
+        if (state.selected) await refreshEntitlement();
         render();
       }
     } catch (e) {
