@@ -451,6 +451,44 @@ a.install-link {
   cursor: pointer;
 }
 .approve-row input { margin-top: 3px; }
+.xslt-upload-panel {
+  margin: 0 0 14px;
+  padding: 14px 16px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  background: rgba(8, 14, 26, 0.35);
+}
+.xslt-upload-panel h3 {
+  margin: 0 0 6px;
+  font-size: 1rem;
+  font-weight: 600;
+}
+.xslt-upload-hint {
+  margin: 0 0 12px !important;
+  font-size: 0.88rem !important;
+  opacity: 0.9;
+}
+.xslt-upload-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.file-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--accent);
+  background: rgba(56, 189, 248, 0.12);
+  color: var(--text);
+  cursor: pointer;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.file-btn:hover {
+  background: rgba(56, 189, 248, 0.22);
+}
 button:disabled {
   opacity: 0.45;
   cursor: not-allowed;

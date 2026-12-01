@@ -668,11 +668,113 @@
   }
   window.addEventListener('message', onEditorMessage);
 
+  function clearWorkSession() {
+    try {
+      sessionStorage.removeItem('edx_shopify_editor_work');
+      sessionStorage.removeItem('edx_shopify_editor');
+      sessionStorage.removeItem('edx_shopify_checkout');
+    } catch {
+      /* ignore */
+    }
+  }
+
+  /** Gerçek indirme sonrası veya kullanıcı isteğiyle sihirbazı başa alır */
+  function resetWizard(message) {
+    state.selected = null;
+    state.purchased = false;
+    state.downloadApproved = false;
+    state.workingXslt = null;
+    state.workingXml = null;
+    state.previewHtml = '';
+    state.previewXml = '';
+    state.previewWarning = '';
+    state.fullEditor = false;
+    state.editorUrl = '';
+    state.editorBoot = null;
+    state.editorBusy = false;
+    clearWorkSession();
+    showMsg(
+      message
+        || 'Başa döndünüz. Yeni şablon seçebilir veya İndir adımında mevcut XSLT yükleyebilirsiniz.',
+      'ok',
+    );
+    setStep('intro');
+  }
+
+  function renderXsltUploadPanel() {
+    return `
+      <div class="xslt-upload-panel">
+        <h3>Mevcut XSLT düzenle</h3>
+        <p class="lead xslt-upload-hint">
+          Önceden indirdiğiniz veya hazırladığınız XSLT dosyasını yükleyin.
+          Şablon yerine bu dosya üzerinden düzenlemeye devam edilir.
+        </p>
+        <div class="xslt-upload-row">
+          <label class="file-btn">
+            <input type="file" id="xslt-upload" accept=".xsl,.xslt,.xml,application/xml,text/xml" hidden />
+            XSLT dosyası seç
+          </label>
+          <button type="button" class="ghost" id="btn-reedit" ${state.workingXslt ? '' : 'disabled'}>Editörde düzenle</button>
+          <button type="button" class="ghost" id="btn-reset-wizard">Başa dön</button>
+        </div>
+      </div>
+    `;
+  }
+
+  async function loadUploadedXslt(file) {
+    if (!file) return;
+    const text = await file.text();
+    const trimmed = String(text || '').trim();
+    if (!/<xsl:stylesheet[\s>]/i.test(trimmed) && !/<xsl:transform[\s>]/i.test(trimmed)) {
+      throw new Error('Geçerli bir XSLT (.xsl / .xslt) dosyası seçin.');
+    }
+    const base = (file.name || 'yüklenen-tasarım').replace(/\.(xslt?|xml)$/i, '');
+    state.workingXslt = trimmed;
+    state.downloadApproved = false;
+    try {
+      sessionStorage.setItem('edx_shopify_editor_work', JSON.stringify({
+        xslt: trimmed,
+        xml: state.workingXml || '',
+        name: base,
+        savedAt: Date.now(),
+      }));
+    } catch {
+      /* ignore */
+    }
+
+    if (!state.selected) {
+      if (!state.templates.length) await loadTemplates();
+      if (state.templates[0]) {
+        state.selected = { ...state.templates[0] };
+        state.purchased = false;
+      } else {
+        showMsg('XSLT yüklendi; katalog boş olduğu için şablon bağlanamadı. Vitrinden bir şablon seçin.', 'err');
+        render();
+        return;
+      }
+    }
+
+    state.selected = {
+      ...state.selected,
+      name: `${base} (yüklenen)`,
+    };
+    showMsg(`“${base}” yüklendi — editörde düzenleyebilirsiniz.`, 'ok');
+    setStep('customize');
+    await openFullEditor();
+  }
+
   function renderDownload() {
     const t = state.selected;
+    const uploadPanel = renderXsltUploadPanel();
     if (!t) {
-      return `<section class="panel"><p class="lead">Önce bir şablon seçin.</p>
-        <button type="button" id="btn-back-catalog3">Vitrine dön</button></section>`;
+      return `<section class="panel">
+        <h2>Test → onay → indir</h2>
+        <p class="lead">Şablon seçmeden de mevcut bir XSLT yükleyebilirsiniz; ücretlendirme için uygun bir şablon otomatik bağlanır.</p>
+        ${uploadPanel}
+        <div class="footer-actions">
+          <button type="button" id="btn-back-catalog3">Vitrine dön</button>
+        </div>
+      </section>`;
     }
     const free = state.bootstrap?.free_download;
     const billingOn = state.bootstrap?.billing_enabled;
@@ -686,6 +788,7 @@
           ${free ? ' · Geliştirme: indirme açık' : ''}
           ${billingOn ? ' · Shopify Billing' : ' · Stub / test satın alma'}
           ${state.purchased ? ' · <strong>Hak açık</strong>' : ''}
+          ${state.workingXslt ? ' · <strong>Özel XSLT</strong>' : ''}
         </p>
         <div class="howto" style="margin-bottom:16px">
           <article>
@@ -704,6 +807,7 @@
             <p>${billingOn ? 'Shopify ile ödeyin ($49). Sonra son kaydettiğiniz XSLT’yi indirin — satın almadan gerçek dosya inmez.' : 'Satın alma sonrası son kaydettiğiniz XSLT’yi indirin.'}</p>
           </article>
         </div>
+        ${uploadPanel}
         <label class="approve-row">
           <input type="checkbox" id="approve-dl" ${approved ? 'checked' : ''} />
           Önizlemeyi ve test indirmeyi kontrol ettim; gerçek indirmeyi onaylıyorum.
@@ -1085,7 +1189,14 @@
         const suffix = mode === 'test' ? '-edited-test.xslt' : '-edited.xslt';
         const fileName = named ? decodeURIComponent(named) : `${state.selected.name || 'template'}${suffix}`;
         triggerDownload(blob, fileName);
-        showMsg(mode === 'test' ? 'Son kayıt test indirildi.' : 'Son kayıt indirildi.', 'ok');
+        if (mode === 'test') {
+          showMsg('Son kayıt test indirildi.', 'ok');
+          return;
+        }
+        showMsg('İndirme tamam. Yeni tasarım için başa dönülüyor…', 'ok');
+        setTimeout(() => {
+          resetWizard('İndirme bitti — baştan başlayabilir veya mevcut XSLT yükleyebilirsiniz.');
+        }, 900);
         return;
       }
       const url = new URL(tplApi(state.selected.id, '/download'), location.origin);
@@ -1100,7 +1211,14 @@
       const blob = await res.blob();
       const suffix = mode === 'test' ? '-test.xslt' : '.xslt';
       triggerDownload(blob, `${state.selected.name || 'template'}${suffix}`);
-      showMsg(mode === 'test' ? 'Test indirme başladı (watermark’lı).' : 'İndirme başladı.', 'ok');
+      if (mode === 'test') {
+        showMsg('Test indirme başladı (watermark’lı).', 'ok');
+        return;
+      }
+      showMsg('İndirme tamam. Yeni tasarım için başa dönülüyor…', 'ok');
+      setTimeout(() => {
+        resetWizard('İndirme bitti — baştan başlayabilir veya mevcut XSLT yükleyebilirsiniz.');
+      }, 900);
     } catch (e) {
       showMsg(e.message, 'err');
     }
@@ -1380,6 +1498,29 @@
     $('btn-dl-test')?.addEventListener('click', () => downloadFile('test'));
     $('btn-purchase')?.addEventListener('click', () => purchase());
     $('btn-dl-raw')?.addEventListener('click', () => downloadFile('live'));
+    $('xslt-upload')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      try {
+        showMsg('XSLT yükleniyor…');
+        await loadUploadedXslt(file);
+      } catch (err) {
+        showMsg(err.message || 'XSLT yüklenemedi.', 'err');
+      }
+    });
+    $('btn-reedit')?.addEventListener('click', () => {
+      if (!state.workingXslt) {
+        showMsg('Önce bir XSLT dosyası yükleyin veya düzenlemeyi kaydedin.', 'err');
+        return;
+      }
+      if (!state.selected) {
+        showMsg('Düzenleme için bir şablon seçili olmalı.', 'err');
+        return;
+      }
+      openFullEditor();
+    });
+    $('btn-reset-wizard')?.addEventListener('click', () => resetWizard());
   }
 
   function render() {
