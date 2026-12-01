@@ -94,6 +94,7 @@ import { numberStyleOf, type DocLanguage, type NumberStyle } from '../internatio
 import { docT, documentLanguage } from './docLanguage';
 import { buildCatalog } from './catalogI18n';
 import {
+    DEFAULT_BAND_LAYOUT,
     loadBandLayout, saveBandLayout, stripBandTranslateYFromXslt, stripBrokenBandTransforms,
     syncDesignBandOverlay,
     type BandShiftSnapshot, type DesignBandId, type DesignBandLayout,
@@ -400,6 +401,8 @@ interface XsltEditorProps {
     channel?: 'shopify';
     /** Shopify galeri şablon id (Billing charge için). */
     galleryId?: number;
+    /** Kullanıcının yüklediği kendi XSLT — resmi taban senkronu / eski bant çizgileri uygulanmaz. */
+    customUpload?: boolean;
     /** Güncel çalışma (sayfa yenilenince geri yüklemek için). */
     onWorkChange?: (work: { moduleId: string; xslt: string; xml: string; designId?: number }) => void;
     /** Shopify Onayla → üst çerçeveye Billing başlatma isteği. */
@@ -2000,11 +2003,15 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
     initialDesignId,
     channel,
     galleryId,
+    customUpload = false,
     onWorkChange,
     onShopifyApprove,
     onBack,
 }) => {
     const isShopify = channel === 'shopify';
+    const bandStorageId = customUpload
+        ? 'custom-upload'
+        : (initialDesignId ?? (galleryId != null ? `g-${galleryId}` : undefined));
     // Menüler arayüz dilinde (üstteki dil seçici); tasarıma eklenen objeler belge dilinde.
     const { t, locale } = useLocaleT();
     const docTitle = docName || t('editor.save.defaultName');
@@ -2249,6 +2256,12 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
                 if (hasLicenseLock(userXslt) && !designKeyOf(userXslt)) {
                     userXslt = stripLicenseLock(userXslt);
                 }
+                // Kendi yüklenen XSLT: resmi GİB senkronu / bant kayma artıkları yok
+                if (customUpload) {
+                    userXslt = stripBandTranslateYFromXslt(userXslt);
+                    if (!cancelled) load(userXslt);
+                    return;
+                }
                 if (designKeyOf(userXslt)) {
                     if (!cancelled) load(userXslt);
                     return;
@@ -2295,7 +2308,7 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
         };
         void run();
         return () => { cancelled = true; };
-    }, [moduleId, currentModule.antrepoId, currentModule.inlineKey, initialXslt, initialXml, initialModuleId, resetHistory, t]);
+    }, [moduleId, currentModule.antrepoId, currentModule.inlineKey, initialXslt, initialXml, initialModuleId, customUpload, resetHistory, t]);
 
     // ------------------------------------------------------------------------
     // Canlı preview — 500ms debounce
@@ -2720,18 +2733,26 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
         return [...groups];
     }, [catalogStatus, xsltSearch, locale]);
     const [catalogOpen, setCatalogOpen] = useState<Record<string, boolean>>({});
-    const [bandsVisible, setBandsVisible] = useState(true);
+    // Kendi XSLT’de önceki şablonun bölüm çizgileri ortada kalmasın
+    const [bandsVisible, setBandsVisible] = useState(!customUpload);
     const bandsVisibleRef = useRef(bandsVisible);
     bandsVisibleRef.current = bandsVisible;
-    const [bandLayout, setBandLayout] = useState<DesignBandLayout>(() => loadBandLayout(initialDesignId));
+    const [bandLayout, setBandLayout] = useState<DesignBandLayout>(() => (
+        customUpload ? { ...DEFAULT_BAND_LAYOUT } : loadBandLayout(bandStorageId)
+    ));
     const bandLayoutRef = useRef(bandLayout);
     bandLayoutRef.current = bandLayout;
     useEffect(() => {
-        setBandLayout(loadBandLayout(design.id ?? initialDesignId));
-    }, [design.id, initialDesignId]);
+        if (customUpload) {
+            setBandLayout({ ...DEFAULT_BAND_LAYOUT });
+            setBandsVisible(false);
+            return;
+        }
+        setBandLayout(loadBandLayout(design.id ?? bandStorageId));
+    }, [design.id, bandStorageId, customUpload]);
     useEffect(() => {
-        saveBandLayout(bandLayout, design.id ?? initialDesignId);
-    }, [bandLayout, design.id, initialDesignId]);
+        saveBandLayout(bandLayout, customUpload ? 'custom-upload' : (design.id ?? bandStorageId));
+    }, [bandLayout, design.id, bandStorageId, customUpload]);
 
     /**
      * Monaco editor'a snippet yapıştır.
@@ -4476,7 +4497,7 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
     const commitBandShift = useCallback((layout: DesignBandLayout, snaps: BandShiftSnapshot[]) => {
         // Bant oranları yalnız localStorage (XSLT’ye bant yazılmaz)
         bandLayoutRef.current = layout;
-        saveBandLayout(layout, design.id ?? initialDesignId);
+        saveBandLayout(layout, customUpload ? 'custom-upload' : (design.id ?? bandStorageId));
         setBandLayout(layout);
         if (!snaps.length) {
             setSaveMessage(`⚠ ${i18n.t('editor.bands.noneBelow')}`);
@@ -4514,7 +4535,7 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
             setSaveMessage(`↕ ${i18n.t('editor.bands.shifted', { count: moved })}`);
             setPositionRev((r) => r + 1);
         }
-    }, [design.id, initialDesignId, flushSourceEdits, locatorOfBandEl, resolveSourceTag]);
+    }, [design.id, bandStorageId, customUpload, flushSourceEdits, locatorOfBandEl, resolveSourceTag]);
 
     persistLiveLayoutToXsltRef.current = persistLiveLayoutToXslt;
 

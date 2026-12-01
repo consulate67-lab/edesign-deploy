@@ -16,6 +16,8 @@ type Boot = {
   name?: string;
   designId?: number;
   galleryId?: number;
+  /** Vitrinden yüklenen kendi XSLT (manuel fatura formatı). */
+  custom?: boolean;
 };
 
 function readBootFromStorage(): Boot {
@@ -162,6 +164,7 @@ function ShopifyEmbedEditor() {
         docName={boot.name || 'Shopify şablon'}
         channel="shopify"
         galleryId={boot.galleryId}
+        customUpload={Boolean(boot.custom)}
         onWorkChange={onWorkChange}
         onShopifyApprove={onShopifyApprove}
         onBack={onBack}

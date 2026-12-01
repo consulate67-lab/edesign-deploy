@@ -606,6 +606,7 @@
         moduleId: src.module_id || state.selected.module_id || 'fatura',
         name: src.name || state.selected.name || 'Shopify şablon',
         galleryId,
+        custom: Boolean(state.customUploaded || state.selected?.custom),
       };
       state.editorBoot = boot;
       try {
