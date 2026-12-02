@@ -418,3 +418,28 @@ export function setTagStyleProperty(xslt: string, tag: SourceTag, prop: string, 
     const newTag = tagText.replace(styleRe, (_all, pre: string, q: string) => `${pre}${q}${merged}${q}`);
     return replaceTag(xslt, tag, newTag);
 }
+
+/**
+ * Öğenin aralığındaki tüm td/th açılış etiketlerine aynı inline stil
+ * özelliğini yazar. Başlık hücreleri (th) tarayıcıda varsayılan olarak
+ * ortalı olduğundan, yalnız tabloya yazılan text-align hücrelere ulaşmaz;
+ * panelden verilen hiza bu yüzden hücrelere de yazılır. Sondan başa
+ * uygulanır (offset kayması olmasın diye).
+ */
+export function setDescendantCellsStyleProperty(xslt: string, tag: SourceTag, prop: string, value: string): string {
+    const end = elementEnd(xslt, tag);
+    const re = new RegExp(TAG_RE.source, 'g');
+    re.lastIndex = tag.end;
+    const cells: SourceTag[] = [];
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(xslt)) !== null && m.index < end) {
+        const name = (m[2] || '').toLowerCase();
+        if (m[1] === '/' || m[4] === '/' || (name !== 'td' && name !== 'th')) continue;
+        cells.push({ name, start: m.index, end: m.index + m[0].length });
+    }
+    let next = xslt;
+    for (let i = cells.length - 1; i >= 0; i--) {
+        next = setTagStyleProperty(next, cells[i], prop, value);
+    }
+    return next;
+}

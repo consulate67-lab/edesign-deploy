@@ -63,7 +63,7 @@ import { pickImageFile, readImageFile, dataUrlFormat, dataUrlBytes, formatBytes 
 import type { XsltBinding, XsltInsertType } from './utils/xsltRender';
 import {
     findBindingSourceOffset, findEnclosingLiteralTag, findImgTagBySrc, findObjTag,
-    setTagAttribute, setTagStyleProperty, replaceElementContent, removeElement, escapeXmlText,
+    setTagAttribute, setTagStyleProperty, setDescendantCellsStyleProperty, replaceElementContent, removeElement, escapeXmlText,
     emptyCellWrappingImg, removeImgAndEmptyCell,
     annotateLiteralTags, findLiteralTagByOrdinal, insertAtTag, moveElement, documentEndOffset,
     bindingSourceOffsets, bindingElementRange, moveElementTracked, insertOffset, elementEnd, findElementContentRange,
@@ -933,6 +933,8 @@ type InnerLines = 'all' | 'horizontal' | 'vertical' | 'none';
 type TableModel = {
     header: boolean;
     rows: string[][];
+    /** Hücre başına metin hizası ('' → varsayılan); içerik yeniden yazılırken korunur. */
+    aligns: string[][];
     frame: BorderSpec;
     inner: BorderSpec & { lines: InnerLines };
     padding: number;
@@ -962,6 +964,10 @@ const readTableModel = (table: HTMLTableElement): TableModel => {
     return {
         header,
         rows: rows.map(r => Array.from({ length: cols }, (_, i) => (r.cells[i]?.textContent || '').trim())),
+        aligns: rows.map(r => Array.from({ length: cols }, (_, i) => {
+            const c = r.cells[i];
+            return c ? (c.style.textAlign || c.getAttribute('align') || '') : '';
+        })),
         frame: parseBorderSpec(table.getAttribute('data-border-frame'), legacy),
         inner: { ...parseBorderSpec(innerRaw ? innerParts.slice(1).join(' ') : null, { ...legacy, width: legacyWidth || 1 }), lines },
         padding: Number.isNaN(padding) ? 5 : padding,
@@ -974,9 +980,11 @@ const tableModelToMarkup = (m: TableModel): string => {
     return m.rows.map((r, ri) => {
         const cell = m.header && ri === 0 ? 'th' : 'td';
         return `<tr>${r.map((t, ci) => {
+            const align = m.aligns?.[ri]?.[ci];
             const css = [
                 horizontal && ri > 0 ? `border-top:${line}` : '',
                 vertical && ci > 0 ? `border-left:${line}` : '',
+                align ? `text-align:${align}` : '',
             ].filter(Boolean).join(';');
             return `<${cell}${css ? ` style="${css}"` : ''}>${escapeXmlText(t)}</${cell}>`;
         }).join('')}</tr>`;
@@ -1031,7 +1039,17 @@ const TableEditor: React.FC<{
     const [model, setModel] = useState<TableModel>(() => readTableModel(table));
     const cols = model.rows[0]?.length ?? 1;
     const bodyRows = model.rows.length - (model.header ? 1 : 0);
-    const update = (next: TableModel) => { setModel(next); onChange(tableModelToMarkup(next)); };
+    const update = (next: TableModel) => {
+        // Panelden hücrelere yazılmış güncel hizalar modelde yoksa canlı DOM'dan tamamla;
+        // içerik yeniden yazılırken hiza kaybolmasın.
+        const aligns = next.rows.map((r, ri) => r.map((_, ci) => next.aligns?.[ri]?.[ci]
+            || table.rows[ri]?.cells[ci]?.style.textAlign
+            || table.rows[ri]?.cells[ci]?.getAttribute('align')
+            || ''));
+        const withAligns = { ...next, aligns };
+        setModel(withAligns);
+        onChange(tableModelToMarkup(withAligns));
+    };
     // Çerçeve tablonun kendi border'ı, iç çizgiler hücre kenarlarıdır; HTML
     // border="1" hücrelere de çizgi verdiği için 0'a çekilir.
     const updateLines = (next: TableModel) => {
@@ -1045,20 +1063,31 @@ const TableEditor: React.FC<{
     };
     const setCols = (n: number) => {
         const c = Math.min(MAX_TABLE_COLS, Math.max(1, n || 1));
-        update({ ...model, rows: model.rows.map((r, ri) => Array.from({ length: c }, (_, i) => r[i] ?? (model.header && ri === 0 ? headerText(i + 1) : ''))) });
+        update({
+            ...model,
+            rows: model.rows.map((r, ri) => Array.from({ length: c }, (_, i) => r[i] ?? (model.header && ri === 0 ? headerText(i + 1) : ''))),
+            aligns: model.rows.map((r, ri) => Array.from({ length: c }, (_, i) => model.aligns?.[ri]?.[i] ?? '')),
+        });
     };
     const setBodyRows = (n: number) => {
         const target = Math.min(MAX_TABLE_ROWS, Math.max(1, n || 1)) + (model.header ? 1 : 0);
         const rows = model.rows.slice(0, target);
-        while (rows.length < target) rows.push(Array.from({ length: cols }, () => ''));
-        update({ ...model, rows });
+        const aligns = (model.aligns ?? []).slice(0, target);
+        while (rows.length < target) {
+            rows.push(Array.from({ length: cols }, () => ''));
+            aligns.push(Array.from({ length: cols }, () => ''));
+        }
+        update({ ...model, rows, aligns });
     };
     const setHeader = (header: boolean) => {
         if (header === model.header) return;
         const rows = header
             ? [Array.from({ length: cols }, (_, i) => headerText(i + 1)), ...model.rows]
             : model.rows.slice(1);
-        update({ ...model, header, rows: rows.length ? rows : [Array.from({ length: cols }, () => '')] });
+        const aligns = header
+            ? [Array.from({ length: cols }, () => ''), ...(model.aligns ?? [])]
+            : (model.aligns ?? []).slice(1);
+        update({ ...model, header, rows: rows.length ? rows : [Array.from({ length: cols }, () => '')], aligns: aligns.length ? aligns : [Array.from({ length: cols }, () => '')] });
     };
     const setCell = (ri: number, ci: number, v: string) => {
         update({ ...model, rows: model.rows.map((r, i) => (i === ri ? r.map((cell, j) => (j === ci ? v : cell)) : r)) });
@@ -2112,6 +2141,8 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
     const pendingStyleRef = useRef<Record<string, string>>({});
     const pendingAttrRef = useRef<Record<string, string>>({});
     const pendingContentRef = useRef<string | null>(null);
+    /** Panelden verilen text-align tablonun hücrelerine de yayılsın mı (th varsayılanı ortalı). */
+    const pendingCellAlignRef = useRef(false);
     // Ekle panelinden eklenen obje, yeni önizleme yüklenince seçilir.
     const pendingSelectRef = useRef<PreviewLocator | null>(null);
     // Tıklayarak eklemede konum; 'end' gövdenin sonu, diğerleri seçili öğeye göre.
@@ -2244,6 +2275,7 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
         pendingStyleRef.current = {};
         pendingAttrRef.current = {};
         pendingContentRef.current = null;
+        pendingCellAlignRef.current = false;
         // Farklı belge yüklenince geri al geçmişi sıfırlanır.
         const load = (content: string) => {
             resetHistory(content);
@@ -2849,9 +2881,11 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
         const styles = pendingStyleRef.current;
         const attrs = pendingAttrRef.current;
         const content = pendingContentRef.current;
+        const cellAlign = pendingCellAlignRef.current;
         pendingStyleRef.current = {};
         pendingAttrRef.current = {};
         pendingContentRef.current = null;
+        pendingCellAlignRef.current = false;
         const sel = selectedObjectRef.current;
         if (!sel?.locator) return;
         let locator = sel.locator;
@@ -2860,6 +2894,12 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
             const tag = resolveSourceTag(next, locator);
             if (!tag) return;
             next = setTagStyleProperty(next, tag, prop, value);
+            // Tabloya verilen metin hizası başlık (th) ve hücrelere de yazılır;
+            // th tarayıcı varsayılanıyla ortalı olduğu için tabloya yazmak yetmez.
+            if (prop === 'text-align' && cellAlign) {
+                const again = resolveSourceTag(next, locator);
+                if (again) next = setDescendantCellsStyleProperty(next, again, prop, value);
+            }
         }
         for (const [attr, value] of Object.entries(attrs)) {
             const tag = resolveSourceTag(next, locator);
@@ -2908,6 +2948,23 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
         if (sel.element) {
             if (v) sel.element.style.setProperty(prop, v);
             else sel.element.style.removeProperty(prop);
+        }
+        // Metin hizası: tablo (ya da tablo içeren öğe) seçiliyse hücrelere de
+        // uygulanır. th varsayılan olarak ortalı olduğu için tablonun kendi
+        // hizası başlıklara ulaşmaz; sayfa köküne uygulanırsa tüm belge
+        // hücreleri değişeceğinden kök öğede yayılmaz.
+        if (prop === 'text-align' && sel.element) {
+            const el = sel.element;
+            const isPageRoot = el.hasAttribute('data-xsrc') && !el.hasAttribute('data-xslt-obj');
+            const propagate = el.tagName === 'TABLE'
+                || (el.tagName !== 'BODY' && el.tagName !== 'HTML' && !isPageRoot && !!el.querySelector('table'));
+            pendingCellAlignRef.current = propagate;
+            if (propagate) {
+                el.querySelectorAll('td, th').forEach((c) => {
+                    if (v) (c as HTMLElement).style.setProperty(prop, v);
+                    else (c as HTMLElement).style.removeProperty(prop);
+                });
+            }
         }
         if (!sel.locator) return;
         pendingStyleRef.current[prop] = v;
