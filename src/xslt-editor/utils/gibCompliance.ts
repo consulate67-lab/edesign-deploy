@@ -5,7 +5,7 @@
  * - Tablo kolon oranları toplamı %100'ü aşmamalı, sayfa dar ekranda taşmamalı.
  */
 import {
-    XML_TAG_RE_SOURCE, findLiteralTagByOrdinal, setTagAttribute, setTagStyleProperty,
+    XML_TAG_RE_SOURCE, findLiteralTagByOrdinal, findObjTag, setTagAttribute, setTagStyleProperty,
 } from './xsltStyleEdit';
 
 export const GIB_SIZE_LIMIT = 150 * 1024;
@@ -240,6 +240,65 @@ export interface DeliveryReport {
     external: string[];
     /** Alan rehberi sınırı aşacağı için XSLT'ye gömülmedi (yalnız .txt olarak iner). */
     guideDropped: boolean;
+    /** Alt bantta absolute dururken akışa çevrilen obje sayısı. */
+    flowed: number;
+}
+
+const FOOTER_ANCHOR_RE = /\sdata-edesign-anchor\s*=\s*(["'])footer\1/;
+const OBJ_ID_RE = /\sdata-xslt-obj\s*=\s*(["'])([\s\S]*?)\1/;
+
+/**
+ * Alt bant (footer) objelerini akışa çevirir.
+ *
+ * Serbest objeler `position:absolute` + sabit `top` ile durur; tasarım
+ * anındaki örnek belgede az satır varken sorun çıkmaz ama gerçek faturada
+ * kalem sayısı artınca satır tablosu uzar ve absolute obje satırların
+ * üstüne biner. Akışa çevrilen obje, belgenin sonunda (genel toplamlardan
+ * sonra) doğal sırada dizilir — tutar bloğu gibi her zaman en sonda gelir.
+ *
+ * Hangi objeler: `data-edesign-anchor="footer"` işaretliler (editör kaydederken
+ * yazar) ve çağıranın `onlyIds` ile bildirdikleri (editör indirme anında
+ * önizlemeden ölçer). `left` yatay konumu `margin-left` olarak korunur.
+ */
+export function flowFooterObjects(xslt: string, onlyIds?: ReadonlySet<string>): { xslt: string; count: number } {
+    const re = new RegExp(XML_TAG_RE_SOURCE, 'g');
+    const ids: string[] = [];
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(xslt)) !== null) {
+        if (!m[2] || m[1] === '/') continue;
+        const attrs = m[3] || '';
+        const idm = attrs.match(OBJ_ID_RE);
+        if (!idm) continue;
+        if (!FOOTER_ANCHOR_RE.test(attrs) && !(onlyIds && onlyIds.has(idm[2]))) continue;
+        const style = attrs.match(/\sstyle\s*=\s*(["'])([\s\S]*?)\1/)?.[2] || '';
+        if (!/position\s*:\s*(absolute|fixed)/i.test(style)) continue;
+        ids.push(idm[2]);
+    }
+    let next = xslt;
+    // Sondan başa: her adımda etiketi yeniden bul (offsetler kayar)
+    for (let i = ids.length - 1; i >= 0; i--) {
+        const id = ids[i];
+        const first = findObjTag(next, id);
+        if (!first) continue;
+        const style = (next.slice(first.start, first.end).match(/\sstyle\s*=\s*(["'])([\s\S]*?)\1/)?.[2]) || '';
+        const left = style.match(/(?:^|;)\s*left\s*:\s*([^;]+)/i)?.[1]?.trim();
+        const right = style.match(/(?:^|;)\s*right\s*:\s*([^;]+)/i)?.[1]?.trim();
+        for (const prop of ['position', 'top', 'bottom', 'left', 'right']) {
+            const tag = findObjTag(next, id);
+            if (!tag) break;
+            next = setTagStyleProperty(next, tag, prop, '');
+        }
+        const usable = (v?: string) => !!v && v !== 'auto' && v !== '0' && v !== '0px';
+        if (usable(left) || usable(right)) {
+            const tag = findObjTag(next, id);
+            if (tag) next = setTagStyleProperty(next, tag, 'margin-left', usable(left) ? left! : 'auto');
+        }
+        const tag = findObjTag(next, id);
+        if (tag && /^(img|input)$/i.test(tag.name)) {
+            next = setTagStyleProperty(next, tag, 'display', 'block');
+        }
+    }
+    return { xslt: next, count: ids.length };
 }
 
 /**
@@ -263,10 +322,12 @@ export function ensurePrintPageRules(xslt: string): string {
 
 /**
  * İndirilecek son dosya: çevrimiçi mühür çıkarılır, girinti sıkıştırılır, viewport eklenir; alan rehberi
- * yalnız 150 KB sınırını aşmıyorsa dosyaya gömülür.
+ * yalnız 150 KB sınırını aşmıyorsa dosyaya gömülür. Alt bant objeleri akışa çevrilir
+ * (bkz. flowFooterObjects); `flowObjIds` editörün önizlemeden ölçtüğü ek objelerdir.
  */
-export function finalizeDelivery(xslt: string, addGuide?: (x: string) => string): { content: string; report: DeliveryReport } {
-    const base = ensurePrintPageRules(ensureViewportMeta(compactXslt(stripOnlineSeal(xslt))));
+export function finalizeDelivery(xslt: string, addGuide?: (x: string) => string, flowObjIds?: ReadonlySet<string>): { content: string; report: DeliveryReport } {
+    const flowed = flowFooterObjects(xslt, flowObjIds);
+    const base = ensurePrintPageRules(ensureViewportMeta(compactXslt(stripOnlineSeal(flowed.xslt))));
     let content = base;
     let guideDropped = false;
     if (addGuide) {
@@ -277,6 +338,6 @@ export function finalizeDelivery(xslt: string, addGuide?: (x: string) => string)
     const bytes = byteLength(content);
     return {
         content,
-        report: { bytes, overLimit: bytes > GIB_SIZE_LIMIT, external: findExternalLinks(content), guideDropped },
+        report: { bytes, overLimit: bytes > GIB_SIZE_LIMIT, external: findExternalLinks(content), guideDropped, flowed: flowed.count },
     };
 }

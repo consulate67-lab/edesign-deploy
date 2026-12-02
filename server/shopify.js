@@ -231,6 +231,32 @@ function brandEsc(s) {
     return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+/**
+ * Alt bant (footer) işaretli serbest objeleri akışa çevirir (ana sitedeki
+ * finalizeDelivery ile aynı davranış): absolute + sabit top, gerçek belgede
+ * satır sayısı artınca satırların üstüne biner; akıştaki obje her zaman
+ * belgenin sonunda kalır. `left` yatay konumu margin-left olarak korunur.
+ */
+export function flowFooterAnchored(xslt) {
+    return String(xslt || '').replace(/<([A-Za-z][\w:.-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g, (full, name, attrs) => {
+        if (!/\bdata-xslt-obj\s*=/.test(attrs)) return full;
+        if (!/\bdata-edesign-anchor\s*=\s*(["'])footer\1/.test(attrs)) return full;
+        const sm = attrs.match(/\sstyle\s*=\s*(["'])([\s\S]*?)\1/);
+        if (!sm || !/position\s*:\s*(absolute|fixed)/i.test(sm[2])) return full;
+        const parts = sm[2].split(';').map((p) => p.trim()).filter(Boolean);
+        const get = (prop) => parts.find((p) => p.toLowerCase().startsWith(`${prop}:`))?.slice(prop.length + 1).trim();
+        const left = get('left');
+        const right = get('right');
+        const kept = parts.filter((p) => !/^(position|top|bottom|left|right)\s*:/i.test(p));
+        const usable = (v) => !!v && v !== 'auto' && v !== '0' && v !== '0px';
+        if (usable(left)) kept.push(`margin-left:${left}`);
+        else if (usable(right)) kept.push('margin-left:auto');
+        if (/^(img|input)$/i.test(name) && !kept.some((p) => /^display\s*:/i.test(p))) kept.push('display:block');
+        const styleAttr = kept.length ? ` style=${sm[1]}${kept.join(';')}${sm[1]}` : '';
+        return `<${name}${attrs.replace(sm[0], styleAttr)}>`;
+    });
+}
+
 /** Logo / renk / unvan / iletişim / banka — hazır şablona hafif marka (tam editör değil). */
 export function applyBrand(xslt, {
     logoUrl, companyName, accent, previousAccent,
@@ -1293,7 +1319,7 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
                 });
             }
         }
-        let body = full.xslt;
+        let body = flowFooterAnchored(full.xslt);
         if (testMode) body = applyTestWatermark(body);
         const filename = downloadFilename(full.name, id, testMode ? '-test.xslt' : '.xslt');
         res.setHeader('Content-Type', 'application/xslt+xml; charset=utf-8');
@@ -1427,6 +1453,7 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
                     accountName: optionalText(brand.account_name, 200),
                 });
             }
+            xslt = flowFooterAnchored(xslt);
             if (testMode) xslt = applyTestWatermark(xslt);
             const filename = downloadFilename(row.name, id, testMode ? '-edited-test.xslt' : '-edited.xslt');
             if (req.body?.download === false) {
@@ -1519,7 +1546,7 @@ export function registerShopifyRoutes(app, { db, requireAdmin, website }) {
         const filename = downloadFilename(full.name, id, '.xslt');
         res.setHeader('Content-Type', 'application/xslt+xml; charset=utf-8');
         res.setHeader('Content-Disposition', attachmentDisposition(filename));
-        res.send(full.xslt);
+        res.send(flowFooterAnchored(full.xslt));
     });
 
     /** Hafif marka → XSLT (Shopify admin içinde logo/renk) */

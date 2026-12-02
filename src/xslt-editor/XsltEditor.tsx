@@ -2566,11 +2566,34 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
         }
     }, [design.id, design.paid, isShopify, moduleId, onWorkChange, xmlContent]);
 
+    /**
+     * Alt bant (footer) çizgisinin altında duran serbest absolute objeler.
+     * Bunlar teslimde akışa çevrilir; yoksa gerçek belgede satır sayısı
+     * artınca sabit `top` yüzünden satırların üstüne binerler.
+     */
+    const footerObjectIds = useCallback((): Set<string> => {
+        const ids = new Set<string>();
+        const doc = iframeRef.current?.contentDocument;
+        if (!doc?.body) return ids;
+        const page = pageRootOf(doc) || doc.body;
+        const pr = page.getBoundingClientRect();
+        if (pr.height <= 0) return ids;
+        const edgeY = pr.top + bandLayoutRef.current.detailEnd * pr.height;
+        doc.querySelectorAll<HTMLElement>('[data-xslt-obj]').forEach((el) => {
+            const id = el.getAttribute('data-xslt-obj');
+            if (!id || el.closest('td, th')) return;
+            const pos = el.style.position || doc.defaultView?.getComputedStyle(el).position || '';
+            if (pos !== 'absolute' && pos !== 'fixed') return;
+            if (el.getBoundingClientRect().top >= edgeY - 2) ids.add(id);
+        });
+        return ids;
+    }, []);
+
     const downloadXslt = useCallback((content: string, suffix = ''): DeliveryReport => {
         const base = (design.name || docTitle).trim().replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, '_');
         const fileName = `${base}_${moduleId}${suffix}.xslt`;
         const clean = applyLegacyViewerCompat(stripLeadingBom(content));
-        const { content: out, report } = finalizeDelivery(clean, x => withFieldGuide(x, xmlContent, catalogRef.current, design.name || docTitle));
+        const { content: out, report } = finalizeDelivery(clean, x => withFieldGuide(x, xmlContent, catalogRef.current, design.name || docTitle), footerObjectIds());
         // await sonrası çağrılsa bile yedek banner ile indirilebilir.
         // Normalde tek dosya: alan rehberi çıktının içine gömülü. Ayrı .txt
         // yalnız rehber boyut sınırından gömülemediğinde iner; her indirmede
@@ -2581,7 +2604,7 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
             setTimeout(() => downloadFieldGuide(`${base}_${moduleId}${suffix}`, clean, xmlContent, catalog, design.name || docTitle), 400);
         }
         return report;
-    }, [design.name, docTitle, moduleId, xmlContent]);
+    }, [design.name, docTitle, moduleId, xmlContent, footerObjectIds]);
 
     const [gibReport, setGibReport] = useState<{ report: DeliveryReport; layout: LayoutResult } | null>(null);
 
@@ -4551,12 +4574,35 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
             const same = doc.querySelectorAll(`[data-xsrc="${ordinal}"]`);
             writeEl(el, { kind: 'el', ordinal, nth: Math.max(0, Array.from(same).indexOf(el)) });
         }
+        // Alt bant objelerini kaynağa işaretle: teslimde (editör + liste +
+        // Shopify) akışa çevrilirler; işaret yoksa satır sayısı artınca
+        // absolute obje satırların üstüne biner. Bant üstüne taşınan
+        // objenin işareti kaldırılır. Önizleme ölçülemiyorsa dokunma.
+        {
+            const anchorPage = pageRootOf(doc) || doc.body;
+            const footerIds = anchorPage.getBoundingClientRect().height > 0 ? footerObjectIds() : null;
+            if (footerIds) {
+                for (const el of Array.from(doc.querySelectorAll<HTMLElement>('[data-xslt-obj]'))) {
+                    const id = el.getAttribute('data-xslt-obj');
+                    if (!id) continue;
+                    const tag = findObjTag(next, id);
+                    if (!tag) continue;
+                    const tagText = next.slice(tag.start, tag.end);
+                    if (footerIds.has(id) && !tagText.includes('data-edesign-anchor')) {
+                        next = setTagAttribute(next, tag, 'data-edesign-anchor', 'footer');
+                    } else if (!footerIds.has(id) && tagText.includes('data-edesign-anchor')) {
+                        const cleaned = tagText.replace(/\sdata-edesign-anchor\s*=\s*(["'])footer\1/, '');
+                        if (cleaned !== tagText) next = next.slice(0, tag.start) + cleaned + next.slice(tag.end);
+                    }
+                }
+            }
+        }
         if (next !== xsltContentRef.current) {
             xsltContentRef.current = next;
             editKeyRef.current = `persist-layout:${Date.now()}`;
             setXsltContent(next);
         }
-    }, [flushSourceEdits, resolveSourceTag]);
+    }, [flushSourceEdits, resolveSourceTag, footerObjectIds]);
 
     const commitBandShift = useCallback((layout: DesignBandLayout, snaps: BandShiftSnapshot[]) => {
         // Bant oranları yalnız localStorage (XSLT’ye bant yazılmaz)
