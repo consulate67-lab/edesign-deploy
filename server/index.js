@@ -299,15 +299,19 @@ app.post('/api/auth/register', async (req, res) => {
 });
 
 // Login
+// E-posta ya da şifreden hangisinin yanlış olduğu sızdırılmaz; tek ortak mesaj döner.
+const INVALID_CREDENTIALS = 'Kullanıcı bilgilerinde hata var.';
 app.post('/api/auth/login', async (req, res) => {
     const { username, password } = req.body;
 
     try {
         const user = await db.get('SELECT * FROM users WHERE username = ?', [username]);
-        if (!user) return res.status(400).json({ error: 'Bu e-posta adresi ile kayıtlı bir kullanıcı bulunamadı.' });
+        if (!user || typeof password !== 'string' || !password) {
+            return res.status(400).json({ error: INVALID_CREDENTIALS });
+        }
 
         const validPassword = await bcrypt.compare(password, user.password);
-        if (!validPassword) return res.status(400).json({ error: 'Girdiğiniz şifre hatalı. Lütfen tekrar deneyin.' });
+        if (!validPassword) return res.status(400).json({ error: INVALID_CREDENTIALS });
 
         if (needsLoginCode()) {
             const unverified = needsEmailVerification(user);

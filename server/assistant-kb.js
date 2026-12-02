@@ -182,7 +182,7 @@ export const buildSeedKb = (packages) => {
             id: 's-giris',
             q: 'Giriş yapamıyorum',
             keywords: 'giris yapamiyorum login hata kullanici bulunamadi sifre hatali oturum',
-            a: 'Lütfen şunları kontrol edin:\n- E-posta adresini kayıt olduğunuz şekliyle yazdığınızdan emin olun.\n- "Kullanıcı bulunamadı" uyarısı alıyorsanız önce **Hesap aç** ile kayıt olun.\n- "Şifre hatalı" diyorsa büyük/küçük harf ve klavye dilini kontrol edin.\n\nSorun sürerse bize yazın.',
+            a: '"Kullanıcı bilgilerinde hata var" uyarısı, güvenlik için e-postanın mı şifrenin mi yanlış olduğunu söylemez. Şunları kontrol edin:\n- E-posta adresini kayıt olduğunuz şekliyle yazın.\n- Şifrede büyük/küçük harf ve klavye dilini kontrol edin.\n- Hesabınız yoksa önce **Hesap aç** ile kayıt olun.\n- Şifrenizi hatırlamıyorsanız **Şifremi unuttum** bağlantısıyla yeni şifre belirleyin.\n\nSorun sürerse bize yazın.',
             actions: ['login', 'contact'],
         },
         {
