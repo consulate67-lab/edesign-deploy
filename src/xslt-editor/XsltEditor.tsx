@@ -3336,12 +3336,15 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
             setSaveMessage(`⚠ ${i18n.t('editor.rows.needSummary')}`);
             return;
         }
-        const next = fn(xsltContentRef.current, ctx.rowTag);
-        if (!next) {
+        const rawNext = fn(xsltContentRef.current, ctx.rowTag);
+        if (!rawNext) {
             setSaveMessage(`⚠ ${i18n.t('editor.rows.editFailed')}`);
             return;
         }
-        if (next === xsltContentRef.current) return;
+        if (rawNext === xsltContentRef.current) return;
+        // Yeni satırdaki sayı alanları format-number kullanır; decimal-format
+        // bildirimi yoksa dönüşüm hata verir — eksikse ekle.
+        const next = rawNext.includes('format-number(') ? ensureDecimalFormat(rawNext) : rawNext;
         xsltContentRef.current = next;
         setXsltContent(next);
         setSaveMessage(`✓ ${i18n.t('editor.rows.updated')}`);

@@ -937,6 +937,10 @@ export function bindingLabel(xpath: string, catalog: CatalogField[], context = '
 /** Alanın örnek XML'deki değeri (ilk eşleşme). */
 export function evaluateField(xmlDoc: Document | null, f: CatalogField): string {
     if (!xmlDoc) return '';
+    if (isMultiplierRateField(f)) {
+        const pct = ratePercentValue(xmlDoc, f);
+        if (pct !== null) return String(Math.round(pct * 100) / 100);
+    }
     try {
         return xmlDoc.evaluate(`string(${fieldXPath(f)})`, xmlDoc, null, XPathResult.STRING_TYPE, null).stringValue.trim();
     } catch {
@@ -1152,6 +1156,70 @@ export function readNumberDecimals(el: Element | null, f?: CatalogField | null):
     return f?.format === 'amount' ? 2 : f?.format === 'number' ? 0 : 2;
 }
 
+/** İskonto çarpanı alanı (0,10 saklanır, yüzde olarak gösterilir). */
+export const isMultiplierRateField = (f: CatalogField): boolean =>
+    /\/MultiplierFactorNumeric$/.test(f.path);
+
+/** Katalog yolu biçimindeki ham bir yolun XPath karşılığı (türetilmiş alanlar için). */
+const xpathForCatalogPath = (path: string, relativeToLine = false): string =>
+    fieldXPath({ key: path, label: '', category: '', path, format: 'text' }, relativeToLine);
+
+/**
+ * İskonto oranı içeriği: çarpan × 100 (yüzde).
+ * Belge/satır çarpanı yoksa toplam iskonto tutarından türetir — örnek ve gerçek
+ * faturaların çoğunda belge düzeyi MultiplierFactorNumeric bulunmaz, yalnız
+ * LegalMonetaryTotal/AllowanceTotalAmount yazılır; alan boş kalmasın.
+ */
+function rateFieldContent(f: CatalogField, inLine: boolean, lang: DocLanguage, dec: number): string {
+    const multXp = escapeSelect(fieldXPath(f, inLine));
+    const percent = (expr: string) => formatted(`number(${expr}) * 100`, dec, lang);
+    const whens = [
+        `<xsl:when test="${multXp}"><xsl:value-of select="${percent(multXp)}"/></xsl:when>`,
+    ];
+    if (inLine) {
+        const amtXp = escapeSelect(xpathForCatalogPath(f.path.replace(/\/MultiplierFactorNumeric$/, '/Amount'), true));
+        const linePrefix = f.path.match(LINE_PREFIX_RE)?.[1];
+        const lineExtXp = linePrefix
+            ? escapeSelect(xpathForCatalogPath(`${linePrefix}/LineExtensionAmount`, true))
+            : '';
+        if (lineExtXp) {
+            whens.push(
+                `<xsl:when test="${amtXp} and ${lineExtXp}"><xsl:value-of select="${percent(`${amtXp} div (${lineExtXp} + ${amtXp})`)}"/></xsl:when>`,
+            );
+        }
+    } else {
+        const root = f.path.split('/')[0];
+        const allowXp = escapeSelect(xpathForCatalogPath(`${root}/LegalMonetaryTotal/AllowanceTotalAmount`));
+        const lineExtXp = escapeSelect(xpathForCatalogPath(`${root}/LegalMonetaryTotal/LineExtensionAmount`));
+        whens.push(
+            `<xsl:when test="${allowXp} and ${lineExtXp} and number(${lineExtXp}) != 0"><xsl:value-of select="${percent(`${allowXp} div ${lineExtXp}`)}"/></xsl:when>`,
+        );
+    }
+    return `<xsl:choose>${whens.join('')}</xsl:choose>`;
+}
+
+/** İskonto oranının örnek XML'deki yüzde değeri (çarpan ya da toplamdan türetilmiş). */
+function ratePercentValue(xmlDoc: Document, f: CatalogField): number | null {
+    const read = (xp: string): number | null => {
+        try {
+            const raw = xmlDoc.evaluate(`string(${xp})`, xmlDoc, null, XPathResult.STRING_TYPE, null)
+                .stringValue.trim().replace(/\s/g, '').replace(',', '.');
+            if (!raw) return null;
+            const n = Number(raw);
+            return Number.isFinite(n) ? n : null;
+        } catch {
+            return null;
+        }
+    };
+    const mult = read(fieldXPath(f));
+    if (mult !== null) return mult * 100;
+    const root = f.path.split('/')[0];
+    const allow = read(xpathForCatalogPath(`${root}/LegalMonetaryTotal/AllowanceTotalAmount`));
+    const lineExt = read(xpathForCatalogPath(`${root}/LegalMonetaryTotal/LineExtensionAmount`));
+    if (allow !== null && lineExt !== null && lineExt !== 0) return (allow / lineExt) * 100;
+    return null;
+}
+
 /** Alan objesinin etkin XPath'i (özel `data-xpath` yoksa katalog + dönüşüm). */
 export function fieldEffectiveXPath(
     f: CatalogField,
@@ -1179,6 +1247,10 @@ export function fieldContent(
     const textual = tx.extract !== 'all' || tx.case !== 'none';
     const custom = customXPath?.trim();
     const customIsFormat = !!custom && /format-number\s*\(/i.test(custom);
+    // İskonto oranı: çarpan yüzdeye çevrilir, yoksa toplam tutardan türetilir.
+    if (!custom && isPlainTransform(tx) && isMultiplierRateField(f)) {
+        return rateFieldContent(f, inLine, lang, decimals ?? 2);
+    }
     const nodeXp = escapeSelect(
         custom && !customIsFormat ? custom : fieldNodeXPath(f, inLine, tx),
     );
@@ -1210,6 +1282,16 @@ export function evaluateFieldTransform(
     try {
         if ((f.format === 'amount' || f.format === 'number') && !textual) {
             const nodeXp = fieldNodeXPath(f, false, tx);
+            // İskonto oranı: yüzde değeri (çarpan ×100 ya da toplamdan türetilmiş)
+            if (isPlainTransform(tx) && isMultiplierRateField(f)) {
+                const pct = ratePercentValue(xmlDoc, f);
+                if (pct === null) return '';
+                const dec = decimals ?? 2;
+                const { decimal, grouping } = DECIMAL_FORMATS[decimalFormatOf(lang)];
+                const [intPart, frac = ''] = pct.toFixed(dec).split('.');
+                const withGroup = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, grouping === '\u00a0' ? '\u00a0' : grouping);
+                return dec > 0 ? `${withGroup}${decimal}${frac}` : withGroup;
+            }
             const raw = xmlDoc.evaluate(`string(${nodeXp})`, xmlDoc, null, XPathResult.STRING_TYPE, null).stringValue.trim();
             const n = Number(String(raw).replace(/\s/g, '').replace(',', '.'));
             if (!Number.isFinite(n)) return raw;
@@ -1234,7 +1316,7 @@ export function evaluateFieldTransform(
 export const fieldSnippet = (id: string, f: CatalogField, inLine: boolean, lang: DocLanguage = 'tr') => {
     const cur = f.format === 'amount' ? ' data-currency="symbol"' : '';
     const dec = f.format === 'amount' || f.format === 'number'
-        ? ` data-decimals="${f.format === 'amount' ? 2 : 0}"`
+        ? ` data-decimals="${f.format === 'amount' || isMultiplierRateField(f) ? 2 : 0}"`
         : '';
     return `<span data-xslt-obj="${id}" data-obj-kind="field" data-field="${f.key}"${cur}${dec}>${fieldContent(f, inLine, lang)}</span>`;
 };
