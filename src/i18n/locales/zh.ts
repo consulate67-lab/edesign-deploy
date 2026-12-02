@@ -601,6 +601,7 @@ const zh: Messages = {
         structureOk: '单据结构正确：{{structure}}',
         xsltNoFamily: '该 XSLT 未声明单据结构；已使用示例数据检查兼容性。',
         xsltVersionWarn: '该 XSLT 标记为 {{version}}；设计器使用 1.0 引擎，因此仅 2.0 支持的函数可能无法使用。',
+        xsltVersionCompat: 'The XSLT is marked as {{version}} but uses no 2.0-only constructs; it runs on the 1.0 engine.',
         sampleRunFailed: '无法使用{{doc}}示例数据运行：{{error}}',
         sampleRunOk: '使用{{doc}}示例数据运行成功',
         noOutput: 'XSLT 未产生任何输出',

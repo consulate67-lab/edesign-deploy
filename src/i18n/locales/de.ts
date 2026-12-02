@@ -601,6 +601,7 @@ const de: Messages = {
         structureOk: 'Belegstruktur passt: {{structure}}',
         xsltNoFamily: 'Das XSLT gibt keine Belegstruktur an; die Eignung wurde mit Beispieldaten geprüft.',
         xsltVersionWarn: 'Das XSLT ist als {{version}} gekennzeichnet; der Designer nutzt eine 1.0-Engine, 2.0-spezifische Funktionen funktionieren evtl. nicht.',
+        xsltVersionCompat: 'The XSLT is marked as {{version}} but uses no 2.0-only constructs; it runs on the 1.0 engine.',
         sampleRunFailed: 'Mit den {{doc}}-Beispieldaten nicht ausführbar: {{error}}',
         sampleRunOk: 'Läuft erfolgreich mit den {{doc}}-Beispieldaten',
         noOutput: 'Das XSLT hat keine Ausgabe erzeugt',

@@ -601,6 +601,7 @@ const fr: Messages = {
         structureOk: 'Structure du document correcte : {{structure}}',
         xsltNoFamily: 'Le XSLT n’indique pas de structure de document ; la compatibilité a été vérifiée avec des données d’exemple.',
         xsltVersionWarn: 'Le XSLT est marqué {{version}} ; le concepteur utilise un moteur 1.0, les fonctions propres à 2.0 peuvent ne pas fonctionner.',
+        xsltVersionCompat: 'The XSLT is marked as {{version}} but uses no 2.0-only constructs; it runs on the 1.0 engine.',
         sampleRunFailed: 'Échec avec les données d’exemple {{doc}} : {{error}}',
         sampleRunOk: 'Fonctionne avec les données d’exemple {{doc}}',
         noOutput: 'Le XSLT n’a produit aucun résultat',

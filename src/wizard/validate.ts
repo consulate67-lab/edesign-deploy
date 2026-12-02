@@ -52,6 +52,39 @@ const result = (checks: Check[], info: [string, string][]): ValidationResult => 
     info,
 });
 
+/**
+ * Tarayıcıdaki 1.0 motorunun çalıştıramayacağı XSLT 2.0/3.0 yapıları.
+ * `xsl:character-map` / `xsl:output-character` / `use-character-maps` bilerek
+ * listede yok: 1.0 işlemciler sürüm ileri-uyumlu modda bunları yok sayar
+ * (character-map yalnız kontrol karakterlerini kırpar; görseli değiştirmez).
+ */
+const XSLT2_ONLY: [RegExp, string][] = [
+    [/<xsl:function\b/i, 'xsl:function'],
+    [/<xsl:for-each-group\b/i, 'xsl:for-each-group'],
+    [/<xsl:analyze-string\b/i, 'xsl:analyze-string'],
+    [/<xsl:result-document\b/i, 'xsl:result-document'],
+    [/<xsl:sequence\b/i, 'xsl:sequence'],
+    [/<xsl:evaluate\b/i, 'xsl:evaluate'],
+    [/<xsl:iterate\b/i, 'xsl:iterate'],
+    [/<xsl:(?:variable|param|function|template)\b[^>]*\sas\s*=/i, 'as="…"'],
+    [/\btokenize\s*\(/i, 'tokenize()'],
+    [/\bformat-date(?:Time)?\s*\(/i, 'format-date()'],
+    [/\bformat-time\s*\(/i, 'format-time()'],
+    [/\bcurrent-date(?:Time)?\s*\(/i, 'current-date()'],
+    [/\bcurrent-time\s*\(/i, 'current-time()'],
+    [/\b(?:upper|lower)-case\s*\(/i, 'upper/lower-case()'],
+    [/\bmatches\s*\(/i, 'matches()'],
+    [/\breplace\s*\(/i, 'replace()'],
+    [/\bends-with\s*\(/i, 'ends-with()'],
+    [/\bstring-join\s*\(/i, 'string-join()'],
+    [/\bdistinct-values\s*\(/i, 'distinct-values()'],
+    [/\bnormalize-unicode\s*\(/i, 'normalize-unicode()'],
+    [/\b(?:unparsed-text|codepoints-to-string|string-to-codepoints)\s*\(/i, 'unparsed-text/codepoints'],
+];
+
+export const xslt2OnlyFeatures = (text: string): string[] =>
+    XSLT2_ONLY.filter(([re]) => re.test(text)).map(([, label]) => label);
+
 /** Kullanıcının XSLT'si seçilen belge türüne uygun mu? Örnek XML ile deneme dönüşümü yapılır. */
 export function validateXslt(text: string, docType: WizardDocType, sampleXml: string | null): ValidationResult {
     const checks: Check[] = [];
@@ -115,7 +148,14 @@ export function validateXslt(text: string, docType: WizardDocType, sampleXml: st
         }
     }
     if (version.startsWith('2') || version.startsWith('3')) {
-        checks.push({ level: 'warn', text: i18n.t('validate.xsltVersionWarn', { version }) });
+        const features = xslt2OnlyFeatures(text);
+        if (features.length) {
+            checks.push({ level: 'warn', text: i18n.t('validate.xsltVersionWarn', { version, features: features.join(', ') }) });
+        } else {
+            // Örn. Altova çıktısı efat2.xslt: version="2.0" + character-map var ama
+            // gerçek 2.0 yapı yok; 1.0 motoru forwards-compatible modda çalıştırır.
+            checks.push({ level: 'ok', text: i18n.t('validate.xsltVersionCompat', { version }) });
+        }
     }
 
     if (!checks.some(c => c.level === 'error')) checks.push(...sampleRunChecks(doc, docType, sampleXml));

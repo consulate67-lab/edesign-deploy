@@ -601,6 +601,7 @@ const pt: Messages = {
         structureOk: 'Estrutura do documento OK: {{structure}}',
         xsltNoFamily: 'O XSLT não declara uma estrutura de documento; a compatibilidade foi verificada com dados de exemplo.',
         xsltVersionWarn: 'O XSLT está marcado como {{version}}; o designer usa um mecanismo 1.0, então funções exclusivas da 2.0 podem não funcionar.',
+        xsltVersionCompat: 'The XSLT is marked as {{version}} but uses no 2.0-only constructs; it runs on the 1.0 engine.',
         sampleRunFailed: 'Não foi possível executar com os dados de exemplo de {{doc}}: {{error}}',
         sampleRunOk: 'Executa com sucesso com os dados de exemplo de {{doc}}',
         noOutput: 'O XSLT não gerou nenhuma saída',

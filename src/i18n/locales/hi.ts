@@ -601,6 +601,7 @@ const hi: Messages = {
         structureOk: 'दस्तावेज़ संरचना सही है: {{structure}}',
         xsltNoFamily: 'XSLT में दस्तावेज़ संरचना घोषित नहीं है; अनुकूलता नमूना डेटा से जाँची गई।',
         xsltVersionWarn: 'XSLT को {{version}} के रूप में चिह्नित किया गया है; डिज़ाइनर 1.0 इंजन का उपयोग करता है, इसलिए केवल 2.0 वाले फ़ंक्शन काम नहीं कर सकते।',
+        xsltVersionCompat: 'The XSLT is marked as {{version}} but uses no 2.0-only constructs; it runs on the 1.0 engine.',
         sampleRunFailed: '{{doc}} नमूना डेटा के साथ नहीं चल सकी: {{error}}',
         sampleRunOk: '{{doc}} नमूना डेटा के साथ सफलतापूर्वक चलती है',
         noOutput: 'XSLT ने कोई आउटपुट नहीं दिया',

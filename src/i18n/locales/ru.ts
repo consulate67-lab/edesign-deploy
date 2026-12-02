@@ -601,6 +601,7 @@ const ru: Messages = {
         structureOk: 'Структура документа в порядке: {{structure}}',
         xsltNoFamily: 'XSLT не указывает структуру документа; совместимость проверена на тестовых данных.',
         xsltVersionWarn: 'XSLT помечен как {{version}}; конструктор использует движок 1.0, поэтому функции, доступные только в 2.0, могут не работать.',
+        xsltVersionCompat: 'The XSLT is marked as {{version}} but uses no 2.0-only constructs; it runs on the 1.0 engine.',
         sampleRunFailed: 'Не удалось выполнить с тестовыми данными {{doc}}: {{error}}',
         sampleRunOk: 'Успешно выполняется с тестовыми данными {{doc}}',
         noOutput: 'XSLT не сформировал результат',
