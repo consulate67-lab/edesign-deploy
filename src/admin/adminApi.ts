@@ -219,8 +219,11 @@ export const adminApi = {
         const a = document.createElement('a');
         a.href = url;
         a.download = `kampanya-${id}-indirim-kodlari.csv`;
+        document.body.appendChild(a);
         a.click();
-        URL.revokeObjectURL(url);
+        a.remove();
+        // Hemen iptal edilirse tarayıcı dosyayı okuyamadan indirme düşebilir
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
     },
 
     socialStatus: () => request<SocialStatus>('/admin/social/status'),

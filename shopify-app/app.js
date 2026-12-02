@@ -1308,10 +1308,14 @@
 
   function triggerDownload(blob, name) {
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = name;
+    const url = URL.createObjectURL(blob);
+    a.href = url;
+    a.download = String(name || 'template.xslt').replace(/[\\/:*?"<>|]+/g, '-');
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(a.href);
+    a.remove();
+    // Hemen iptal edilirse tarayici dosyayi okuyamadan indirme sessizce dusebilir
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
 
   async function loadTemplates() {

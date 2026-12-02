@@ -1310,7 +1310,8 @@ export const ProfessionalDesigner: React.FC<ProfessionalDesignerProps> = ({ temp
             document.body.appendChild(a);
             a.click();
             document.body.removeChild(a);
-            URL.revokeObjectURL(url);
+            // Hemen iptal edilirse tarayıcı dosyayı okuyamadan indirme düşebilir
+            setTimeout(() => URL.revokeObjectURL(url), 60000);
 
             setNotification({
                 message: 'Tasarım bilgisayarınıza indirildi ve onay için sisteme gönderildi.',
