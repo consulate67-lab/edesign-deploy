@@ -232,29 +232,76 @@ function brandEsc(s) {
 }
 
 /**
- * Alt bant (footer) işaretli serbest objeleri akışa çevirir (ana sitedeki
- * finalizeDelivery ile aynı davranış): absolute + sabit top, gerçek belgede
- * satır sayısı artınca satırların üstüne biner; akıştaki obje her zaman
- * belgenin sonunda kalır. `left` yatay konumu margin-left olarak korunur.
+ * Alt bant (footer) öğelerini akışa çevirir (ana sitedeki finalizeDelivery
+ * ile aynı davranış): absolute + sabit top, gerçek belgede satır sayısı
+ * artınca satırların üstüne biner; akıştaki obje her zaman belgenin
+ * sonunda kalır. Sınıflama dosyanın kendi yapısından yapılır: işaretli
+ * objeler ve `top` değeri 130 mm üstündeki objeler / blok literal'ler
+ * (hücre içindekiler asla). `left` margin-left olarak korunur.
  */
 export function flowFooterAnchored(xslt) {
-    return String(xslt || '').replace(/<([A-Za-z][\w:.-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g, (full, name, attrs) => {
-        if (!/\bdata-xslt-obj\s*=/.test(attrs)) return full;
-        if (!/\bdata-edesign-anchor\s*=\s*(["'])footer\1/.test(attrs)) return full;
-        const sm = attrs.match(/\sstyle\s*=\s*(["'])([\s\S]*?)\1/);
-        if (!sm || !/position\s*:\s*(absolute|fixed)/i.test(sm[2])) return full;
-        const parts = sm[2].split(';').map((p) => p.trim()).filter(Boolean);
+    const src = String(xslt || '');
+    const TAG_RE = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<(\/?)([A-Za-z_][\w:.-]*)((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>/g;
+    const FLOWABLE = new Set(['table', 'div', 'fieldset', 'p', 'section', 'article', 'ul', 'ol', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
+    const VOID = new Set(['img', 'br', 'hr', 'input', 'meta', 'link', 'col', 'area', 'base', 'wbr']);
+    const topToMm = (style) => {
+        const raw = style.match(/(?:^|;)\s*top\s*:\s*([^;]+)/i)?.[1]?.trim().toLowerCase();
+        const m = raw && raw.match(/^(-?\d*\.?\d+)(mm|cm|in|pt|pc|px|%)?$/);
+        if (!m) return null;
+        const v = parseFloat(m[1]);
+        switch (m[2] || 'px') {
+            case 'mm': return v;
+            case 'cm': return v * 10;
+            case 'in': return v * 25.4;
+            case 'pt': return v * (25.4 / 72);
+            case 'pc': return v * (25.4 / 6);
+            case '%': return v * 2.97;
+            default: return v * (25.4 / 96);
+        }
+    };
+    const targets = [];
+    const stack = [];
+    let m;
+    while ((m = TAG_RE.exec(src)) !== null) {
+        const name = (m[2] || '').toLowerCase();
+        if (!name) continue;
+        if (m[1] === '/') {
+            for (let i = stack.length - 1; i >= 0; i--) {
+                if (stack[i] === name) { stack.length = i; break; }
+            }
+            continue;
+        }
+        const attrs = m[3] || '';
+        const isObj = /\bdata-xslt-obj\s*=/.test(attrs);
+        const style = attrs.match(/\sstyle\s*=\s*(["'])([\s\S]*?)\1/)?.[2] || '';
+        if (/position\s*:\s*(absolute|fixed)/i.test(style) && !stack.includes('td') && !stack.includes('th')) {
+            const marked = /\bdata-edesign-anchor\s*=\s*(["'])footer\1/.test(attrs);
+            const topMm = topToMm(style);
+            if (marked || (topMm !== null && topMm >= 130 && (isObj || FLOWABLE.has(name)))) {
+                targets.push({ name, start: m.index, end: m.index + m[0].length });
+            }
+        }
+        if (m[4] !== '/' && !VOID.has(name)) stack.push(name);
+    }
+    const usable = (v) => !!v && v !== 'auto' && v !== '0' && v !== '0px';
+    let out = src;
+    for (let i = targets.length - 1; i >= 0; i--) {
+        const t = targets[i];
+        const tagText = out.slice(t.start, t.end);
+        const sm = tagText.match(/(\sstyle\s*=\s*)(["'])([\s\S]*?)\2/);
+        if (!sm) continue;
+        const parts = sm[3].split(';').map((p) => p.trim()).filter(Boolean);
         const get = (prop) => parts.find((p) => p.toLowerCase().startsWith(`${prop}:`))?.slice(prop.length + 1).trim();
-        const left = get('left');
-        const right = get('right');
         const kept = parts.filter((p) => !/^(position|top|bottom|left|right)\s*:/i.test(p));
-        const usable = (v) => !!v && v !== 'auto' && v !== '0' && v !== '0px';
-        if (usable(left)) kept.push(`margin-left:${left}`);
-        else if (usable(right)) kept.push('margin-left:auto');
-        if (/^(img|input)$/i.test(name) && !kept.some((p) => /^display\s*:/i.test(p))) kept.push('display:block');
-        const styleAttr = kept.length ? ` style=${sm[1]}${kept.join(';')}${sm[1]}` : '';
-        return `<${name}${attrs.replace(sm[0], styleAttr)}>`;
-    });
+        if (usable(get('left'))) kept.push(`margin-left:${get('left')}`);
+        else if (usable(get('right'))) kept.push('margin-left:auto');
+        if (/^(img|input)$/i.test(t.name) && !kept.some((p) => /^display\s*:/i.test(p))) kept.push('display:block');
+        const newTag = kept.length
+            ? tagText.replace(sm[0], `${sm[1]}${sm[2]}${kept.join(';')}${sm[2]}`)
+            : tagText.replace(sm[0], '');
+        out = out.slice(0, t.start) + newTag + out.slice(t.end);
+    }
+    return out;
 }
 
 /** Logo / renk / unvan / iletişim / banka — hazır şablona hafif marka (tam editör değil). */

@@ -248,6 +248,38 @@ const FOOTER_ANCHOR_RE = /\sdata-edesign-anchor\s*=\s*(["'])footer\1/;
 const OBJ_ID_RE = /\sdata-xslt-obj\s*=\s*(["'])([\s\S]*?)\1/;
 
 /**
+ * Bu `top` değerinin (mm karşılığı) altındaki absolute öğeler üst bantta
+ * sayılır; üstündekiler alt bant (footer) öğesidir. A4'te kalem tablosu
+ * ~120 mm'de başlar, örnek satırlarla ~150 mm'de biter; 130 mm bu aralığın
+ * ortasıdır. XSLT render edilen satır sayısını bilemez; akış dışında hiçbir
+ * konum satır artışına uyum sağlayamaz — sınıflama bu yüzden dosyanın kendi
+ * `top` değerinden yapılır (önizleme ölçümü / işaret gerektirmez, kayıtlı
+ * eski tasarımlarda da çalışır).
+ */
+export const FOOTER_FLOW_MIN_TOP_MM = 130;
+
+const topToMm = (style: string): number | null => {
+    const raw = style.match(/(?:^|;)\s*top\s*:\s*([^;]+)/i)?.[1]?.trim().toLowerCase();
+    if (!raw) return null;
+    const m = raw.match(/^(-?\d*\.?\d+)(mm|cm|in|pt|pc|px|%)?$/);
+    if (!m) return null;
+    const v = parseFloat(m[1]);
+    switch (m[2] || 'px') {
+        case 'mm': return v;
+        case 'cm': return v * 10;
+        case 'in': return v * 25.4;
+        case 'pt': return v * (25.4 / 72);
+        case 'pc': return v * (25.4 / 6);
+        case '%': return v * 2.97; // A4 yüksekliği 297 mm
+        default: return v * (25.4 / 96); // px @96dpi
+    }
+};
+
+/** Akışa çevrilebilir blok öğeler (işaretsiz literal'lerde yalnız bunlar). */
+const FLOWABLE_LITERAL_TAGS = new Set(['table', 'div', 'fieldset', 'p', 'section', 'article', 'ul', 'ol', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
+const VOID_TAGS = new Set(['img', 'br', 'hr', 'input', 'meta', 'link', 'col', 'area', 'base', 'wbr']);
+
+/**
  * Alt bant (footer) objelerini akışa çevirir.
  *
  * Serbest objeler `position:absolute` + sabit `top` ile durur; tasarım
@@ -256,50 +288,79 @@ const OBJ_ID_RE = /\sdata-xslt-obj\s*=\s*(["'])([\s\S]*?)\1/;
  * üstüne biner. Akışa çevrilen obje, belgenin sonunda (genel toplamlardan
  * sonra) doğal sırada dizilir — tutar bloğu gibi her zaman en sonda gelir.
  *
- * Hangi objeler: `data-edesign-anchor="footer"` işaretliler (editör kaydederken
- * yazar) ve çağıranın `onlyIds` ile bildirdikleri (editör indirme anında
- * önizlemeden ölçer). `left` yatay konumu `margin-left` olarak korunur.
+ * Hangi öğeler akışa çevrilir (hücre içindeki öğeler asla):
+ * - `data-edesign-anchor="footer"` işaretli objeler (editör kaydederken yazar),
+ * - çağıranın `onlyIds` ile bildirdikleri (editör indirme anında önizlemeden ölçer),
+ * - işaretsiz kayıtlı tasarımlar için: `data-xslt-obj` objeleri ve blok
+ *   literal'ler, `top` değeri FOOTER_FLOW_MIN_TOP_MM üstündeyse.
+ *
+ * `left` yatay konumu `margin-left` olarak korunur.
  */
 export function flowFooterObjects(xslt: string, onlyIds?: ReadonlySet<string>): { xslt: string; count: number } {
+    type Target = { id: string | null; tag: SourceTagLike };
+    const targets: Target[] = [];
+    const stack: string[] = [];
     const re = new RegExp(XML_TAG_RE_SOURCE, 'g');
-    const ids: string[] = [];
     let m: RegExpExecArray | null;
     while ((m = re.exec(xslt)) !== null) {
-        if (!m[2] || m[1] === '/') continue;
+        const name = (m[2] || '').toLowerCase();
+        if (!name) continue;
+        if (m[1] === '/') {
+            for (let i = stack.length - 1; i >= 0; i--) {
+                if (stack[i] === name) { stack.length = i; break; }
+            }
+            continue;
+        }
         const attrs = m[3] || '';
         const idm = attrs.match(OBJ_ID_RE);
-        if (!idm) continue;
-        if (!FOOTER_ANCHOR_RE.test(attrs) && !(onlyIds && onlyIds.has(idm[2]))) continue;
         const style = attrs.match(/\sstyle\s*=\s*(["'])([\s\S]*?)\1/)?.[2] || '';
-        if (!/position\s*:\s*(absolute|fixed)/i.test(style)) continue;
-        ids.push(idm[2]);
+        const absolute = /position\s*:\s*(absolute|fixed)/i.test(style);
+        if (absolute && !stack.includes('td') && !stack.includes('th')) {
+            const marked = FOOTER_ANCHOR_RE.test(attrs) || !!(idm && onlyIds && onlyIds.has(idm[2]));
+            const topMm = topToMm(style);
+            const deep = topMm !== null && topMm >= FOOTER_FLOW_MIN_TOP_MM;
+            if (marked || (deep && (idm || FLOWABLE_LITERAL_TAGS.has(name)))) {
+                targets.push({ id: idm ? idm[2] : null, tag: { name: m[2], start: m.index, end: m.index + m[0].length } });
+            }
+        }
+        if (m[4] !== '/' && !VOID_TAGS.has(name)) stack.push(name);
     }
+
+    const usable = (v?: string) => !!v && v !== 'auto' && v !== '0' && v !== '0px';
+    /** Etiketin style'ından konum özelliklerini tek geçişte söker. */
+    const deflowTag = (src: string, tag: SourceTagLike): string => {
+        const tagText = src.slice(tag.start, tag.end);
+        const sm = tagText.match(/(\sstyle\s*=\s*)(["'])([\s\S]*?)\2/);
+        if (!sm) return src;
+        const parts = sm[3].split(';').map((p) => p.trim()).filter(Boolean);
+        const get = (prop: string) => parts.find((p) => p.toLowerCase().startsWith(`${prop}:`))?.slice(prop.length + 1).trim();
+        const left = get('left');
+        const right = get('right');
+        const kept = parts.filter((p) => !/^(position|top|bottom|left|right)\s*:/i.test(p));
+        if (usable(left)) kept.push(`margin-left:${left}`);
+        else if (usable(right)) kept.push('margin-left:auto');
+        if (/^(img|input)$/i.test(tag.name) && !kept.some((p) => /^display\s*:/i.test(p))) kept.push('display:block');
+        const newTag = kept.length
+            ? tagText.replace(sm[0], `${sm[1]}${sm[2]}${kept.join(';')}${sm[2]}`)
+            : tagText.replace(sm[0], '');
+        return src.slice(0, tag.start) + newTag + src.slice(tag.end);
+    };
+
     let next = xslt;
-    // Sondan başa: her adımda etiketi yeniden bul (offsetler kayar)
-    for (let i = ids.length - 1; i >= 0; i--) {
-        const id = ids[i];
-        const first = findObjTag(next, id);
-        if (!first) continue;
-        const style = (next.slice(first.start, first.end).match(/\sstyle\s*=\s*(["'])([\s\S]*?)\1/)?.[2]) || '';
-        const left = style.match(/(?:^|;)\s*left\s*:\s*([^;]+)/i)?.[1]?.trim();
-        const right = style.match(/(?:^|;)\s*right\s*:\s*([^;]+)/i)?.[1]?.trim();
-        for (const prop of ['position', 'top', 'bottom', 'left', 'right']) {
-            const tag = findObjTag(next, id);
-            if (!tag) break;
-            next = setTagStyleProperty(next, tag, prop, '');
-        }
-        const usable = (v?: string) => !!v && v !== 'auto' && v !== '0' && v !== '0px';
-        if (usable(left) || usable(right)) {
-            const tag = findObjTag(next, id);
-            if (tag) next = setTagStyleProperty(next, tag, 'margin-left', usable(left) ? left! : 'auto');
-        }
-        const tag = findObjTag(next, id);
-        if (tag && /^(img|input)$/i.test(tag.name)) {
-            next = setTagStyleProperty(next, tag, 'display', 'block');
+    // Sondan başa uygula (offset kayması olmasın); objelerde etiketi yeniden bul.
+    for (let i = targets.length - 1; i >= 0; i--) {
+        const t = targets[i];
+        if (t.id) {
+            const tag = findObjTag(next, t.id);
+            if (tag) next = deflowTag(next, tag);
+        } else {
+            next = deflowTag(next, t.tag);
         }
     }
-    return { xslt: next, count: ids.length };
+    return { xslt: next, count: targets.length };
 }
+
+type SourceTagLike = { name: string; start: number; end: number };
 
 /**
  * Yazdırma / PDF motorları için A4 @page kuralı yoksa ekler.
