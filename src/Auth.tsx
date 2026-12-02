@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { LogIn, UserPlus, ArrowLeft, MailCheck } from 'lucide-react';
+import { LogIn, UserPlus, ArrowLeft, MailCheck, KeyRound } from 'lucide-react';
 import { api } from './api';
 import { theme, techBackground } from './theme';
 import { useLocaleT } from './i18n';
@@ -30,6 +30,11 @@ export const Auth: React.FC<AuthProps> = ({
     // Onay kodu bekleyen e-posta; doluyken form yerine kod adımı gösterilir.
     const [verifyEmail, setVerifyEmail] = useState<string | null>(null);
     const [verifyAfterRegister, setVerifyAfterRegister] = useState(false);
+    // Şifre sıfırlama: önce e-posta isteme adımı, sonra kod + yeni şifre adımı.
+    const [forgotOpen, setForgotOpen] = useState(false);
+    const [resetMode, setResetMode] = useState(false);
+    const [newPassword, setNewPassword] = useState('');
+    const [newPasswordRepeat, setNewPasswordRepeat] = useState('');
     const [code, setCode] = useState('');
     const [resendWait, setResendWait] = useState(0);
     const [username, setUsername] = useState('');
@@ -58,10 +63,40 @@ export const Auth: React.FC<AuthProps> = ({
     const startVerification = (email: string, afterRegister: boolean) => {
         setVerifyEmail(email);
         setVerifyAfterRegister(afterRegister);
+        setResetMode(false);
         setCode('');
         setError('');
         setSuccessMessage('');
         setResendWait(60);
+    };
+
+    const startReset = (email: string, waitSeconds = 60) => {
+        setVerifyEmail(email);
+        setVerifyAfterRegister(false);
+        setResetMode(true);
+        setForgotOpen(false);
+        setCode('');
+        setNewPassword('');
+        setNewPasswordRepeat('');
+        setError('');
+        setSuccessMessage('');
+        setResendWait(waitSeconds);
+    };
+
+    const handleForgotSubmit = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setError('');
+        setSuccessMessage('');
+        setIsLoading(true);
+        try {
+            // Hesap yoksa da sunucu aynı yanıtı verir; kod adımı her durumda açılır.
+            const res = await api.forgotPassword(username.trim(), locale);
+            startReset(username.trim(), res.retryAfter ?? 60);
+        } catch (err) {
+            setError((err as ApiError).message || t('common.genericError'));
+        } finally {
+            setIsLoading(false);
+        }
     };
 
     const finishLogin = (token: string, afterRegister: boolean) => {
@@ -107,10 +142,26 @@ export const Auth: React.FC<AuthProps> = ({
         if (!verifyEmail) return;
         setError('');
         setSuccessMessage('');
+        if (resetMode) {
+            if (newPassword.length < 6) {
+                setError(t('auth.passwordTooShort'));
+                return;
+            }
+            if (newPassword !== newPasswordRepeat) {
+                setError(t('auth.passwordMismatch'));
+                return;
+            }
+        }
         setIsLoading(true);
         try {
-            const res = await api.verifyEmail(verifyEmail, code.trim());
-            finishLogin(res.token, verifyAfterRegister);
+            if (resetMode) {
+                const res = await api.resetPassword(verifyEmail, code.trim(), newPassword);
+                setResetMode(false);
+                finishLogin(res.token, false);
+            } else {
+                const res = await api.verifyEmail(verifyEmail, code.trim());
+                finishLogin(res.token, verifyAfterRegister);
+            }
         } catch (err) {
             setError((err as ApiError).message || t('common.genericError'));
         } finally {
@@ -123,6 +174,16 @@ export const Auth: React.FC<AuthProps> = ({
         setError('');
         setSuccessMessage('');
         try {
+            if (resetMode) {
+                const res = await api.forgotPassword(verifyEmail, locale);
+                if (res.sent) {
+                    setSuccessMessage(t('auth.resetCodeResent'));
+                    setResendWait(60);
+                } else if (res.retryAfter) {
+                    setResendWait(res.retryAfter);
+                }
+                return;
+            }
             const res = await api.resendVerificationCode(verifyEmail, locale);
             if (res.sent) {
                 setSuccessMessage(t('auth.codeResent'));
@@ -137,7 +198,11 @@ export const Auth: React.FC<AuthProps> = ({
 
     const leaveVerification = () => {
         setVerifyEmail(null);
+        setResetMode(false);
+        setForgotOpen(false);
         setCode('');
+        setNewPassword('');
+        setNewPasswordRepeat('');
         setError('');
         setSuccessMessage('');
         setIsLogin(true);
@@ -147,6 +212,7 @@ export const Auth: React.FC<AuthProps> = ({
     const handleToggleMode = () => {
         const next = !isLogin;
         setIsLogin(next);
+        setForgotOpen(false);
         setError('');
         setSuccessMessage('');
         if (onSwitchMode) onSwitchMode(next ? 'login' : 'register');
@@ -280,8 +346,10 @@ export const Auth: React.FC<AuthProps> = ({
                         }}
                     >
                         {verifyEmail
-                            ? t(verifyAfterRegister ? 'auth.verifyTitle' : 'auth.verifyLoginTitle')
-                            : isLogin ? t('auth.welcomeBack') : t('auth.createTitle')}
+                            ? resetMode
+                                ? t('auth.resetTitle')
+                                : t(verifyAfterRegister ? 'auth.verifyTitle' : 'auth.verifyLoginTitle')
+                            : forgotOpen ? t('auth.forgotTitle') : isLogin ? t('auth.welcomeBack') : t('auth.createTitle')}
                     </h1>
                     <p
                         style={{
@@ -293,11 +361,15 @@ export const Auth: React.FC<AuthProps> = ({
                     >
                         {verifyEmail ? (
                             <>
-                                {t(verifyAfterRegister ? 'auth.verifySubBefore' : 'auth.verifyLoginSubBefore')}
+                                {resetMode
+                                    ? t('auth.resetSubBefore')
+                                    : t(verifyAfterRegister ? 'auth.verifySubBefore' : 'auth.verifyLoginSubBefore')}
                                 <strong style={{ color: theme.text, wordBreak: 'break-all' }}>{verifyEmail}</strong>
-                                {t(verifyAfterRegister ? 'auth.verifySubAfter' : 'auth.verifyLoginSubAfter')}
+                                {resetMode
+                                    ? t('auth.resetSubAfter')
+                                    : t(verifyAfterRegister ? 'auth.verifySubAfter' : 'auth.verifyLoginSubAfter')}
                             </>
-                        ) : isLogin ? t('auth.loginSub') : t('auth.registerSub')}
+                        ) : forgotOpen ? t('auth.forgotSub') : isLogin ? t('auth.loginSub') : t('auth.registerSub')}
                     </p>
                 </div>
 
@@ -358,6 +430,38 @@ export const Auth: React.FC<AuthProps> = ({
                             {t('auth.checkSpam')}
                         </p>
                     </div>
+                    {resetMode && (
+                        <>
+                            <div>
+                                <label style={labelStyle}>{t('auth.newPassword')}</label>
+                                <input
+                                    type="password"
+                                    autoComplete="new-password"
+                                    required
+                                    placeholder="••••••••"
+                                    value={newPassword}
+                                    onChange={(e) => setNewPassword(e.target.value)}
+                                    onFocus={() => setFocusedField('newPassword')}
+                                    onBlur={() => setFocusedField(null)}
+                                    style={inputStyle('newPassword')}
+                                />
+                            </div>
+                            <div>
+                                <label style={labelStyle}>{t('auth.newPasswordRepeat')}</label>
+                                <input
+                                    type="password"
+                                    autoComplete="new-password"
+                                    required
+                                    placeholder="••••••••"
+                                    value={newPasswordRepeat}
+                                    onChange={(e) => setNewPasswordRepeat(e.target.value)}
+                                    onFocus={() => setFocusedField('newPasswordRepeat')}
+                                    onBlur={() => setFocusedField(null)}
+                                    style={inputStyle('newPasswordRepeat')}
+                                />
+                            </div>
+                        </>
+                    )}
                     <button
                         type="submit"
                         disabled={isLoading || code.length !== 6}
@@ -380,7 +484,9 @@ export const Auth: React.FC<AuthProps> = ({
                             opacity: isLoading || code.length !== 6 ? 0.6 : 1,
                         }}
                     >
-                        {isLoading ? t('auth.processing') : <><MailCheck size={18} /> {t('auth.verifySubmit')}</>}
+                        {isLoading ? t('auth.processing') : resetMode
+                            ? <><KeyRound size={18} /> {t('auth.resetSubmit')}</>
+                            : <><MailCheck size={18} /> {t('auth.verifySubmit')}</>}
                     </button>
                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
                         <button
@@ -406,6 +512,56 @@ export const Auth: React.FC<AuthProps> = ({
                             }}
                         >
                             {resendWait > 0 ? t('auth.resendIn', { seconds: resendWait }) : t('auth.resend')}
+                        </button>
+                    </div>
+                </form>
+                ) : forgotOpen ? (
+                <form onSubmit={handleForgotSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                    <div>
+                        <label style={labelStyle}>{t('auth.email')}</label>
+                        <input
+                            type="email"
+                            placeholder={t('auth.emailPh')}
+                            required
+                            autoFocus
+                            value={username}
+                            onChange={(e) => setUsername(e.target.value)}
+                            onFocus={() => setFocusedField('username')}
+                            onBlur={() => setFocusedField(null)}
+                            style={inputStyle('username')}
+                        />
+                    </div>
+                    <button
+                        type="submit"
+                        disabled={isLoading}
+                        style={{
+                            marginTop: 6,
+                            height: 48,
+                            border: 'none',
+                            borderRadius: 12,
+                            fontSize: 15,
+                            fontWeight: 700,
+                            color: '#ffffff',
+                            cursor: isLoading ? 'wait' : 'pointer',
+                            background: theme.gradient,
+                            boxShadow: theme.shadowBrand,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: 8,
+                            fontFamily: 'inherit',
+                            opacity: isLoading ? 0.75 : 1,
+                        }}
+                    >
+                        {isLoading ? t('auth.processing') : <><KeyRound size={18} /> {t('auth.forgotSend')}</>}
+                    </button>
+                    <div style={{ marginTop: 8 }}>
+                        <button
+                            type="button"
+                            onClick={() => { setForgotOpen(false); setError(''); setSuccessMessage(''); }}
+                            style={{ background: 'none', border: 'none', color: theme.textMuted, fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', padding: '6px 4px' }}
+                        >
+                            {t('auth.verifyBack')}
                         </button>
                     </div>
                 </form>
@@ -503,6 +659,26 @@ export const Auth: React.FC<AuthProps> = ({
                             onBlur={() => setFocusedField(null)}
                             style={inputStyle('password')}
                         />
+                        {isLogin && (
+                            <div style={{ textAlign: 'right', marginTop: 8 }}>
+                                <button
+                                    type="button"
+                                    onClick={() => { setForgotOpen(true); setError(''); setSuccessMessage(''); }}
+                                    style={{
+                                        background: 'none',
+                                        border: 'none',
+                                        color: theme.primary,
+                                        fontSize: 13,
+                                        fontWeight: 600,
+                                        cursor: 'pointer',
+                                        fontFamily: 'inherit',
+                                        padding: '4px 2px',
+                                    }}
+                                >
+                                    {t('auth.forgotLink')}
+                                </button>
+                            </div>
+                        )}
                     </div>
 
                     <button

@@ -175,8 +175,8 @@ export const buildSeedKb = (packages) => {
             id: 's-sifre',
             q: 'Şifremi unuttum, ne yapmalıyım?',
             keywords: 'sifre unuttum sifremi sifirla parola giris yapamiyorum hesaba giremiyorum',
-            a: 'Şu an otomatik şifre sıfırlama yok. Kayıtlı e-posta adresinizle birlikte destek ekibine yazın; hesabınızı doğruladıktan sonra şifrenizi sıfırlarız.',
-            actions: ['contact'],
+            a: 'Giriş ekranında şifre alanının altındaki **Şifremi unuttum** bağlantısına tıklayın. Kayıtlı e-posta adresinizi yazın; size 6 haneli bir sıfırlama kodu göndeririz. Kodu ve yeni şifrenizi girince şifreniz güncellenir ve otomatik giriş yaparsınız. Kod 30 dakika geçerlidir; e-posta gelmezse spam klasörüne bakın.',
+            actions: ['login'],
         },
         {
             id: 's-giris',

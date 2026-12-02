@@ -175,7 +175,7 @@ initDb().then(async _db => {
     db = _db;
     const requireAdmin = createRequireAdmin({ db, secret: EFFECTIVE_SECRET });
     registerAdminAuthRoutes(app, { db, secret: EFFECTIVE_SECRET, requireAdmin });
-    registerEmailVerifyRoutes(app, { db, secret: EFFECTIVE_SECRET, issueSession });
+    registerEmailVerifyRoutes(app, { db, secret: EFFECTIVE_SECRET, issueSession, bcrypt });
     registerAdminRoutes(app, { db, requireAdmin, packages: PACKAGE_PRICES, website: new URL(FRONTEND_URL).origin });
     registerGalleryRoutes(app, { db, requireAdmin });
     registerGibRevisionRoutes(app, { db, requireAdmin });

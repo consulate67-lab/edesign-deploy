@@ -296,6 +296,20 @@ export const api = {
             body: JSON.stringify({ username, lang }),
         }),
 
+    /** Şifre sıfırlama kodu ister; hesap yoksa da sunucu aynı yanıtı verir. */
+    forgotPassword: (username: string, lang?: string): Promise<{ sent: boolean; retryAfter?: number }> =>
+        api.request('/auth/forgot-password', {
+            method: 'POST',
+            body: JSON.stringify({ username, lang }),
+        }),
+
+    /** Sıfırlama koduyla yeni şifre belirler; başarılıysa `{ token }` döner. */
+    resetPassword: (username: string, code: string, newPassword: string): Promise<{ token: string }> =>
+        api.request('/auth/reset-password', {
+            method: 'POST',
+            body: JSON.stringify({ username, code, new_password: newPassword }),
+        }),
+
     /** Sunucuda Google istemci kimliği tanımlıysa döner; değilse Google ile giriş kapalıdır. */
     googleClientId: async (): Promise<string | null> => {
         try {

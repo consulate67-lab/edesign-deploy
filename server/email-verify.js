@@ -57,8 +57,25 @@ const LOGIN_MESSAGES = {
     },
 };
 
+const RESET_MESSAGES = {
+    tr: {
+        subject: (code) => `${code} - edXdocu şifre sıfırlama kodunuz`,
+        title: 'Şifre sıfırlama kodu',
+        intro: 'edXdocu şifrenizi sıfırlamak için aşağıdaki kodu giriş ekranına yazın ve yeni şifrenizi belirleyin:',
+        expiry: `Kod ${CODE_TTL_MINUTES} dakika geçerlidir.`,
+        ignore: 'Bu isteği siz yapmadıysanız bu e-postayı yok sayın; şifreniz değişmez ve hesabınız güvende kalır.',
+    },
+    en: {
+        subject: (code) => `${code} - your edXdocu password reset code`,
+        title: 'Password reset code',
+        intro: 'Enter the code below on the sign-in screen to reset your edXdocu password and choose a new one:',
+        expiry: `The code is valid for ${CODE_TTL_MINUTES} minutes.`,
+        ignore: 'If you did not request this, ignore this email; your password will not change.',
+    },
+};
+
 const buildMail = (code, lang, purpose) => {
-    const set = purpose === 'login' ? LOGIN_MESSAGES : MESSAGES;
+    const set = purpose === 'login' ? LOGIN_MESSAGES : purpose === 'reset' ? RESET_MESSAGES : MESSAGES;
     const m = set[lang] || set.en;
     const text = `${m.title}\n\n${m.intro}\n\n${code}\n\n${m.expiry}\n${m.ignore}\n`;
     const html = `<!doctype html><html><body style="margin:0;background:#f5f3ff;font-family:Arial,Helvetica,sans-serif;color:#1f2937">
@@ -106,7 +123,27 @@ export const sendVerificationCode = async (db, secret, user, lang, purpose = 've
 
 export const pickLang = (body) => (body?.lang === 'tr' ? 'tr' : 'en');
 
-export const registerEmailVerifyRoutes = (app, { db, secret, issueSession }) => {
+const forgotLimiter = createRateLimiter({ max: 10, windowMs: 10 * 60_000 });
+
+/**
+ * Kodu bir deneme hakkı tüketerek doğrular.
+ * @returns {Promise<{ ok: true } | { error: 'expired' } | { error: 'invalid', attemptsLeft: number }>}
+ */
+const checkCode = async (db, secret, user, code) => {
+    const row = await db.get(
+        `UPDATE email_verifications SET attempts = attempts + 1
+          WHERE user_id = ? AND expires_at > NOW() AND attempts < ?
+          RETURNING code_hash, attempts`,
+        [user.id, MAX_VERIFY_ATTEMPTS]
+    );
+    if (!row) return { error: 'expired' };
+    if (!sameHash(row.code_hash, hashCode(secret, user.id, code))) {
+        return { error: 'invalid', attemptsLeft: MAX_VERIFY_ATTEMPTS - row.attempts };
+    }
+    return { ok: true };
+};
+
+export const registerEmailVerifyRoutes = (app, { db, secret, issueSession, bcrypt }) => {
     app.post('/api/auth/verify-email', async (req, res) => {
         const username = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
         const code = String(req.body?.code ?? '').trim();
@@ -119,17 +156,12 @@ export const registerEmailVerifyRoutes = (app, { db, secret, issueSession }) => 
         if (!user) return res.status(400).json({ error: 'Onay kodu hatalı.' });
 
         // Oturum yalnız geçerli bir kodla açılır; kod da yalnız kayıtta ya da doğru şifreden sonra üretilir.
-        const row = await db.get(
-            `UPDATE email_verifications SET attempts = attempts + 1
-              WHERE user_id = ? AND expires_at > NOW() AND attempts < ?
-              RETURNING code_hash, attempts`,
-            [user.id, MAX_VERIFY_ATTEMPTS]
-        );
-        if (!row) {
+        const checked = await checkCode(db, secret, user, code);
+        if (checked.error === 'expired') {
             return res.status(400).json({ error: 'Kodun süresi doldu ya da deneme hakkınız bitti. Lütfen yeni kod isteyin.' });
         }
-        if (!sameHash(row.code_hash, hashCode(secret, user.id, code))) {
-            return res.status(400).json({ error: 'Onay kodu hatalı.', attemptsLeft: MAX_VERIFY_ATTEMPTS - row.attempts });
+        if (checked.error === 'invalid') {
+            return res.status(400).json({ error: 'Onay kodu hatalı.', attemptsLeft: checked.attemptsLeft });
         }
 
         if (!user.email_verified_at) {
@@ -156,6 +188,70 @@ export const registerEmailVerifyRoutes = (app, { db, secret, issueSession }) => 
             res.json(await sendVerificationCode(db, secret, user, pickLang(req.body), purpose));
         } catch (e) {
             res.status(e.status || 500).json({ error: e.message });
+        }
+    });
+
+    /**
+     * Şifremi unuttum: kayıtlı e-postaya sıfırlama kodu gönderir.
+     * Hesap yoksa da aynı yanıt döner; adresin kayıtlı olup olmadığı sızdırılmaz.
+     */
+    app.post('/api/auth/forgot-password', async (req, res) => {
+        const username = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
+        if (!EMAIL_PATTERN.test(username) || username.length > 254) {
+            return res.status(400).json({ error: 'Lütfen geçerli bir e-posta adresi girin.' });
+        }
+        if (!forgotLimiter(req.ip)) {
+            return res.status(429).json({ error: 'Çok fazla istek gönderildi. Lütfen 10 dakika sonra tekrar deneyin.' });
+        }
+        if (!mailConfigured()) {
+            return res.status(503).json({ error: 'Şifre sıfırlama e-postası şu an gönderilemiyor. Lütfen destek ekibiyle iletişime geçin.' });
+        }
+        try {
+            const user = await db.get('SELECT * FROM users WHERE lower(username) = lower(?)', [username]);
+            if (!user) return res.json({ sent: true });
+            const result = await sendVerificationCode(db, secret, user, pickLang(req.body), 'reset');
+            res.json(result.sent ? { sent: true } : { sent: false, retryAfter: result.retryAfter });
+        } catch (e) {
+            res.status(e.status || 500).json({ error: e.message });
+        }
+    });
+
+    /** Sıfırlama koduyla yeni şifre belirler; başarılıysa oturum açar. */
+    app.post('/api/auth/reset-password', async (req, res) => {
+        const username = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
+        const code = String(req.body?.code ?? '').trim();
+        const newPassword = typeof req.body?.new_password === 'string' ? req.body.new_password : '';
+        if (!username || !/^\d{6}$/.test(code)) return res.status(400).json({ error: 'Lütfen 6 haneli sıfırlama kodunu girin.' });
+        if (newPassword.length < 6 || newPassword.length > 200) {
+            return res.status(400).json({ error: 'Yeni şifre en az 6 karakter olmalı.' });
+        }
+        if (!verifyLimiter(req.ip)) {
+            return res.status(429).json({ error: 'Çok fazla deneme yapıldı. Lütfen 10 dakika sonra tekrar deneyin.' });
+        }
+        try {
+            const user = await db.get('SELECT * FROM users WHERE lower(username) = lower(?)', [username]);
+            if (!user) return res.status(400).json({ error: 'Sıfırlama kodu hatalı.' });
+
+            const checked = await checkCode(db, secret, user, code);
+            if (checked.error === 'expired') {
+                return res.status(400).json({ error: 'Kodun süresi doldu ya da deneme hakkınız bitti. Lütfen yeni kod isteyin.' });
+            }
+            if (checked.error === 'invalid') {
+                return res.status(400).json({ error: 'Sıfırlama kodu hatalı.', attemptsLeft: checked.attemptsLeft });
+            }
+
+            const hashed = await bcrypt.hash(newPassword, 10);
+            // Kod e-posta sahipliğini kanıtlar; onay bekleyen hesap da böylece doğrulanmış olur.
+            await db.run(
+                'UPDATE users SET password = ?, email_verified_at = COALESCE(email_verified_at, NOW()), updated_at = NOW() WHERE id = ?',
+                [hashed, user.id]
+            );
+            await db.run('DELETE FROM email_verifications WHERE user_id = ?', [user.id]);
+            console.log(`[password-reset] user #${user.id} şifresini sıfırladı.`);
+            res.json(issueSession(user));
+        } catch (e) {
+            console.error('[password-reset] hata:', e);
+            res.status(500).json({ error: 'Sunucu hatası.' });
         }
     });
 };
