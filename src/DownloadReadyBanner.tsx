@@ -49,7 +49,7 @@ export const DownloadReadyBanner: React.FC = () => {
             <a
                 href={pending.url}
                 download={pending.filename}
-                onClick={() => { window.setTimeout(clearPendingBlobDownload, 300); }}
+                onClick={() => { window.setTimeout(clearPendingBlobDownload, 5000); }}
                 style={{
                     display: 'inline-flex',
                     alignItems: 'center',

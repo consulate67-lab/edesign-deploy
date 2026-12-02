@@ -55,13 +55,6 @@ const ExpiryNote: React.FC<{ design: SavedDesign; style?: React.CSSProperties }>
 const byRecent = (key: 'updated_at' | 'paid_at') => (a: SavedDesign, b: SavedDesign) =>
     new Date(b[key] ?? b.updated_at).getTime() - new Date(a[key] ?? a.updated_at).getTime();
 
-/** Rehber için tasarımın XML'i; kayıtlı değilse belge türünün örnek XML'i. */
-const designXml = async (d: SavedDesign) => {
-    if (d.xml_content) return d.xml_content;
-    const docType = docTypeOf(d.module_id);
-    return docType ? loadSampleXml(docType).catch(() => '') : '';
-};
-
 const downloadDesign = async (d: SavedDesign) => {
     const pushToast = useUiStore.getState().pushToast;
     try {
@@ -72,21 +65,13 @@ const downloadDesign = async (d: SavedDesign) => {
         const clean = applyLegacyViewerCompat(stripLeadingBom(d.xslt_content));
         const base = `${d.name.replace(/[\\/:*?"<>|\s]+/g, '_')}_${d.module_id}`;
         const filename = `${base}.xslt`;
-        // Önce senkron indir — await sonrası Chromium/Edge jesti düşürüp a.click() engelleyebilir
+        // Tek dosya indir: senkron tıklama jestiyle yalnız .xslt.
+        // Ayrı .txt alan rehberi ikinci otomatik indirmeyi tetikleyip
+        // tarayıcıda takılıyor ve asıl dosyanın indirmesini de bozuyordu;
+        // rehber editörden indirirken dosyanın içine gömülü gelir.
         const content = finalizeDelivery(clean).content;
         offerBlobDownload(content, filename, 'application/xml;charset=utf-8');
         pushToast({ kind: 'success', title: i18n.t('designs.downloadStarted', { name: filename }) });
-
-        // Alan rehberi ayrı .txt; jesti kaybettikten sonra yedek banner ile inebilir
-        try {
-            const [xml, { buildCatalog }, { downloadFieldGuide }] = await Promise.all([
-                designXml(d), import('./xslt-editor/catalogI18n'), import('./xslt-editor/utils/fieldGuide'),
-            ]);
-            const catalog = buildCatalog(xml, currentLocale());
-            window.setTimeout(() => downloadFieldGuide(base, clean, xml, catalog, d.name), 400);
-        } catch (err) {
-            console.warn('[MyDesigns] alan rehberi eklenemedi', err);
-        }
     } catch (err) {
         console.error('[MyDesigns] indirme hatası', err);
         pushToast({

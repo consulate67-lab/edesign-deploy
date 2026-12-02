@@ -60,19 +60,23 @@ export function triggerBlobDownload(
 
 /**
  * İndirmeyi dener ve yedek link olarak bekletir (await sonrası kullanım için).
- * Önceki bekleyen indirme varsa temizlenir.
+ * Önceki bekleyen indirme varsa URL'i hemen iptal edilmez: tarayıcı dosyayı
+ * henüz okumadıysa asıl indirme sessizce bozulur. Eski URL gecikmeli iptal edilir.
  */
 export function offerBlobDownload(
     data: Blob | BlobPart | BlobPart[],
     filename: string,
     mime = 'application/octet-stream',
 ): string {
-    if (pending) {
-        try { URL.revokeObjectURL(pending.url); } catch { /* ignore */ }
-    }
+    const previous = pending;
     const url = triggerBlobDownload(data, filename, mime);
     pending = { url, filename };
     notify();
+    if (previous && previous.url !== url) {
+        window.setTimeout(() => {
+            try { URL.revokeObjectURL(previous.url); } catch { /* ignore */ }
+        }, 120_000);
+    }
     window.setTimeout(() => {
         if (pending?.url === url) clearPendingBlobDownload();
     }, 120_000);

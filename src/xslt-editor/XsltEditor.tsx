@@ -82,7 +82,7 @@ import {
 import { computeAlignDeltas, type AlignKind } from './utils/alignSelection';
 import { BG_FITS, readPageBackground, writePageBackground, imageFileToDataUrl, type PageBackground } from './utils/pageBackground';
 import { addTestWatermark, stripTestWatermark, stripLeadingBom } from './utils/testWatermark';
-import { downloadFieldGuide, withFieldGuide } from './utils/fieldGuide';
+import { withFieldGuide } from './utils/fieldGuide';
 import { TutorialHelpButton } from '../help/Tutorials';
 import { stripFieldGuide } from './utils/fieldGuideMarker';
 import { applyGibLayout, finalizeDelivery, GIB_SIZE_LIMIT, type DeliveryReport, type LayoutResult } from './utils/gibCompliance';
@@ -2539,10 +2539,10 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
         const fileName = `${base}_${moduleId}${suffix}.xslt`;
         const clean = applyLegacyViewerCompat(stripLeadingBom(content));
         const { content: out, report } = finalizeDelivery(clean, x => withFieldGuide(x, xmlContent, catalogRef.current, design.name || docTitle));
-        // await sonrası çağrılsa bile yedek banner ile indirilebilir
+        // await sonrası çağrılsa bile yedek banner ile indirilebilir.
+        // Tek dosya: alan rehberi çıktının içine gömülü; ayrı .txt otomatik
+        // indirmesi tarayıcıda takılıp asıl XSLT indirmesini bozuyordu.
         offerBlobDownload(out, fileName, 'application/xml;charset=utf-8');
-        const catalog = catalogRef.current;
-        setTimeout(() => downloadFieldGuide(`${base}_${moduleId}${suffix}`, clean, xmlContent, catalog, design.name || docTitle), 400);
         return report;
     }, [design.name, docTitle, moduleId, xmlContent]);
 
