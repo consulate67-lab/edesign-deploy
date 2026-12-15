@@ -82,6 +82,7 @@ const editor: typeof tr = {
             relative: '对象保持原位置，并按 X/Y 偏移显示。您也可以拖动它。',
             static: '对象保持在页面排版流中。在预览中拖动它会将其切换为“固定在页面上”。',
         },
+        flowDragBlocked: '流式布局中的对象不可拖动（保持版式）。请使用 ↕ 移动，或在位置中选择“页面固定”。',
     },
     formula: {
         prefix: '前置文本',

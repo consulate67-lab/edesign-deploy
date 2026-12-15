@@ -82,6 +82,7 @@ const editor: typeof tr = {
             relative: 'Das Objekt behält seinen Platz und wird um X/Y versetzt angezeigt. Sie können es auch ziehen.',
             static: 'Das Objekt bleibt im Seitenfluss. Wenn Sie es in der Vorschau ziehen, wechselt es zu „Fest auf der Seite“.',
         },
+        flowDragBlocked: 'Objekte im Fluss können nicht gezogen werden (Layout bleibt erhalten). Nutzen Sie ↕ Verschieben oder Position → „Fest auf der Seite“.',
     },
     formula: {
         prefix: 'Text davor',

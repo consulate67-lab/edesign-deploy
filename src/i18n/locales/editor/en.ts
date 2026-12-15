@@ -80,8 +80,9 @@ const editor: typeof tr = {
             absolute: 'Position relative to the top-left corner of the page. You can also drag the object in the preview.',
             absoluteInCell: 'Position is relative to this table cell; drag to place it where you want inside the cell. Final display will not shift rows.',
             relative: 'The object keeps its place and is shown shifted by X/Y. You can also drag it.',
-            static: 'The object stays in the page flow. Dragging it in the preview switches it to "Fixed on page".',
+            static: 'The object stays in the page flow. Dragging will not break layout; use ↕ Move to relocate. For free placement choose Position → "Fixed on page".',
         },
+        flowDragBlocked: 'In-flow objects cannot be dragged (keeps layout). Use ↕ Move, or set Position → "Fixed on page".',
     },
     formula: {
         prefix: 'Text before',

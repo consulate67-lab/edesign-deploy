@@ -82,6 +82,7 @@ const editor: typeof tr = {
             relative: 'L’objet garde sa place et s’affiche décalé de X/Y. Vous pouvez aussi le faire glisser.',
             static: 'L’objet reste dans le flux de la page. Le faire glisser dans l’aperçu le passe en « Fixe sur la page ».',
         },
+        flowDragBlocked: 'Les objets dans le flux ne peuvent pas être déplacés (mise en page conservée). Utilisez ↕ Déplacer ou Position → « Fixe sur la page ».',
     },
     formula: {
         prefix: 'Texte avant',

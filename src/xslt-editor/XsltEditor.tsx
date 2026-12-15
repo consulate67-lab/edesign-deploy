@@ -1259,6 +1259,26 @@ function freezeRenderedSize(el: HTMLElement): { width: string; height: string; b
     return { width, height, boxSizing };
 }
 
+/** Tablo/kart hücresi veya satır — absolute’e çevirmek SATICI/SAYIN düzenini bozar. */
+function isTableStructureEl(node: HTMLElement): boolean {
+    const t = node.tagName.toLowerCase();
+    return t === 'table' || t === 'td' || t === 'th' || t === 'tr' || TABLE_PARTS.has(t);
+}
+
+/**
+ * Tablo içi akış kilitli: hücre/satır ve static/relative içerikler sürüklenince
+ * absolute yapılmamalı. Yalnız önceden absolute/fixed serbest objeler sürüklenir.
+ */
+function flowLockedInTable(node: HTMLElement, doc?: Document): boolean {
+    if (isTableStructureEl(node)) return true;
+    if (!node.closest('table')) return false;
+    const view = doc?.defaultView ?? node.ownerDocument?.defaultView;
+    const pos = node.style.position
+        || view?.getComputedStyle(node).position
+        || '';
+    return pos !== 'absolute' && pos !== 'fixed';
+}
+
 /**
  * Öğeyi bulunduğu yerde mutlak konuma sabitler (zıplamadan).
  * Tablo hücresindeyse konuma hücreye göre (hücre position:relative) — sayfaya
@@ -3713,17 +3733,25 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
             setSaveMessage(`⚠ ${i18n.t('editor.align.skipTable')}`);
             return;
         }
-        for (const it of usable) {
-            freezeRenderedSize(it.el);
-            const mode = readPositionMode(it.el);
-            if (mode !== 'absolute' || needsPageAnchor(it.el) || absoluteEscapedFromCell(it.el)) pinAbsolute(it.el);
+        // Akıştaki / tablo hücresindeki öğeleri absolute yapma — SATICI kayması.
+        const keepAbsolute = usable.filter((it) => {
+            if (flowLockedInTable(it.el)) return false;
+            return readPositionMode(it.el) === 'absolute';
+        });
+        if (keepAbsolute.length < 2) {
+            setSaveMessage(`⚠ ${i18n.t('editor.align.skipTable')}`);
+            return;
         }
-        const deltas = computeAlignDeltas(usable.map((i) => i.el), kind);
+        for (const it of keepAbsolute) {
+            freezeRenderedSize(it.el);
+            if (needsPageAnchor(it.el) || absoluteEscapedFromCell(it.el)) pinAbsolute(it.el);
+        }
+        const deltas = computeAlignDeltas(keepAbsolute.map((i) => i.el), kind);
         // Tek XSLT yazımı — her objede setXsltContent kayma üretir
         let next = xsltContentRef.current;
         for (let i = 0; i < deltas.length; i++) {
             const { el, left, top } = deltas[i];
-            const loc = usable[i].loc;
+            const loc = keepAbsolute[i].loc;
             const leftS = `${left}px`;
             const topS = `${top}px`;
             el.style.position = 'absolute';
@@ -4917,20 +4945,6 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
             if (selectedObjectRef.current?.element !== d.el) openSelection(null, d.el, d.locator);
             setPositionRev(r => r + 1);
         };
-        /** Tablo/kart hücresi veya satır — absolute’e çevirmek SATICI/SAYIN düzenini bozar. */
-        const isTableStructureEl = (node: HTMLElement) => {
-            const t = node.tagName.toLowerCase();
-            return t === 'table' || t === 'td' || t === 'th' || t === 'tr' || TABLE_PARTS.has(t);
-        };
-        const flowLockedInTable = (node: HTMLElement) => {
-            if (isTableStructureEl(node)) return true;
-            if (!node.closest('table')) return false;
-            const pos = node.style.position
-                || doc.defaultView?.getComputedStyle(node).position
-                || '';
-            // Tablo içi akış (static/relative) kilitli; yalnız önceden absolute olan serbest objeler sürüklenir.
-            return pos !== 'absolute' && pos !== 'fixed';
-        };
         const mouseDownHandler = (e: MouseEvent) => {
             if (e.button !== 0 || movingRef.current || placingRef.current) return;
             const target = e.target as HTMLElement;
@@ -5009,20 +5023,31 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
                 }
                 const el = drag.el;
                 // Tablo hücresi/satırı absolute olmasın (SATICI kutusu kayması).
-                if (flowLockedInTable(el)) {
+                if (flowLockedInTable(el, doc)) {
                     drag = null;
                     return;
                 }
                 drag.started = true;
-                drag.unit = parseLength(el.style.left || '').unit;
+                drag.unit = parseLength(el.style.left || el.style.top || '').unit;
                 drag.mode = readPositionMode(el);
-                if (drag.mode === 'static' || (drag.mode === 'absolute' && (needsPageAnchor(el) || absoluteEscapedFromCell(el)))) {
-                    pinAbsolute(el);
-                    drag.mode = 'absolute';
+                // KRİTİK: Akıştaki (static) öğeyi sürükleyince absolute yapma.
+                // SATICI/SAYIN kartları ve eklenen alanlar sayfa dışına kaçıyordu.
+                // Serbest sürükleme yalnız zaten absolute/fixed olanlar için.
+                if (drag.mode === 'static') {
+                    drag = null;
+                    setSaveMessage(`⚠ ${i18n.t('editor.position.flowDragBlocked')}`);
+                    return;
                 }
-                const cs = doc.defaultView?.getComputedStyle(el);
-                drag.left = parseFloat(cs?.left || '') || 0;
-                drag.top = parseFloat(cs?.top || '') || 0;
+                if (drag.mode === 'absolute' && (needsPageAnchor(el) || absoluteEscapedFromCell(el))) {
+                    const pinned = pinAbsolute(el);
+                    drag.left = pinned.left;
+                    drag.top = pinned.top;
+                } else {
+                    // computed her zaman px — inline `50mm` parseFloat ile 50 sanılmasın
+                    const cs = doc.defaultView?.getComputedStyle(el);
+                    drag.left = parseLength(el.style.left || '').px || parseFloat(cs?.left || '') || 0;
+                    drag.top = parseLength(el.style.top || '').px || parseFloat(cs?.top || '') || 0;
+                }
                 drag.scale = clientScale(el);
                 el.setAttribute('data-xslt-dragging', '');
                 const multi = multiLocatorsRef.current;
@@ -5032,9 +5057,9 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
                         if (sameLocator(loc, drag.locator)) continue;
                         const cel = findPreviewElement(loc);
                         if (!cel || cel === el) continue;
+                        if (flowLockedInTable(cel, doc) || readPositionMode(cel) === 'static') continue;
                         freezeRenderedSize(cel);
-                        const cMode = readPositionMode(cel);
-                        if (cMode !== 'absolute' || needsPageAnchor(cel) || absoluteEscapedFromCell(cel)) pinAbsolute(cel);
+                        if (needsPageAnchor(cel) || absoluteEscapedFromCell(cel)) pinAbsolute(cel);
                         const ccs = doc.defaultView?.getComputedStyle(cel);
                         companions.push({
                             el: cel,

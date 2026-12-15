@@ -82,6 +82,7 @@ const editor: typeof tr = {
             relative: 'O objeto mantém seu lugar e é exibido deslocado por X/Y. Você também pode arrastá-lo.',
             static: 'O objeto permanece no fluxo da página. Arrastá-lo na visualização o muda para "Fixo na página".',
         },
+        flowDragBlocked: 'Objetos no fluxo não podem ser arrastados (layout preservado). Use ↕ Mover ou Posição → "Fixo na página".',
     },
     formula: {
         prefix: 'Texto antes',

@@ -82,6 +82,7 @@ const editor: typeof tr = {
             relative: 'El objeto conserva su lugar y se muestra desplazado X/Y. También puede arrastrarlo.',
             static: 'El objeto permanece en el flujo de la página. Si lo arrastra en la vista previa pasa a «Fijo en la página».',
         },
+        flowDragBlocked: 'Los objetos en flujo no se pueden arrastrar (se conserva el diseño). Use ↕ Mover o Posición → "Fijo en la página".',
     },
     formula: {
         prefix: 'Texto anterior',
