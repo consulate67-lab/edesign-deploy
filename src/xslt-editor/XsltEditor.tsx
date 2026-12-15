@@ -1307,87 +1307,6 @@ function pinAbsolute(el: HTMLElement): { left: number; top: number } {
     return { left, top };
 }
 
-const rectsHOverlap = (a: DOMRect, b: DOMRect, minPx = 16) =>
-    Math.min(a.right, b.right) - Math.max(a.left, b.left) >= minPx;
-
-const rectsVOverlap = (a: DOMRect, b: DOMRect) =>
-    a.top < b.bottom - 1 && a.bottom > b.top + 1;
-
-const unionClientRects = (rects: DOMRect[]): DOMRect | null => {
-    if (!rects.length) return null;
-    let left = rects[0].left, top = rects[0].top, right = rects[0].right, bottom = rects[0].bottom;
-    for (let i = 1; i < rects.length; i++) {
-        left = Math.min(left, rects[i].left);
-        top = Math.min(top, rects[i].top);
-        right = Math.max(right, rects[i].right);
-        bottom = Math.max(bottom, rects[i].bottom);
-    }
-    return new DOMRect(left, top, right - left, bottom - top);
-};
-
-/**
- * Taşınan mutlak konumlu grup başka objelerin üstüne binmesin diye
- * çakışan (ve gerekirse zincirleme) objeleri grubun altına kaydırır.
- */
-function pushOverlappingAbsoluteDown(
-    moved: HTMLElement[],
-    commit: (el: HTMLElement, locator: { kind: 'obj'; id: string }, mode: PositionMode, left: string, top: string) => void,
-): number {
-    if (!moved.length) return 0;
-    const doc = moved[0].ownerDocument;
-    const exclude = new Set(moved);
-    const cell = moved[0].closest('td, th') as HTMLElement | null;
-    const sameCell = !!cell && moved.every((m) => cell.contains(m));
-    const root: ParentNode = sameCell && cell ? cell : (pageRootOf(doc) || doc.body);
-    const candidates = Array.from(root.querySelectorAll<HTMLElement>('[data-xslt-obj]'))
-        .filter((el) => {
-            if (exclude.has(el)) return false;
-            const pos = el.style.position || doc.defaultView?.getComputedStyle(el).position || '';
-            return pos === 'absolute' || pos === 'fixed';
-        })
-        .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
-
-    const occupied: DOMRect[] = [];
-    const seed = unionClientRects(moved.map((m) => m.getBoundingClientRect()));
-    if (seed) occupied.push(seed);
-
-    const gap = 6;
-    let pushed = 0;
-    for (const el of candidates) {
-        let r = el.getBoundingClientRect();
-        let did = false;
-        let guard = 0;
-        while (guard++ < 12) {
-            let hit: DOMRect | null = null;
-            for (const block of occupied) {
-                if (rectsHOverlap(r, block) && rectsVOverlap(r, block)) {
-                    hit = block;
-                    break;
-                }
-            }
-            if (!hit) break;
-            const id = el.getAttribute('data-xslt-obj');
-            if (!id) break;
-            if (el.style.position !== 'absolute') pinAbsolute(el);
-            const scale = clientScale(el) || 1;
-            const curTop = parseFloat(el.style.top) || 0;
-            const leftPx = parseFloat(el.style.left) || 0;
-            const deltaClient = hit.bottom + gap - r.top;
-            if (deltaClient <= 0.5) break;
-            const newTop = curTop + deltaClient / scale;
-            el.style.top = `${newTop}px`;
-            commit(el, { kind: 'obj', id }, 'absolute', formatLength(leftPx, 'px'), formatLength(newTop, 'px'));
-            r = el.getBoundingClientRect();
-            did = true;
-        }
-        if (did) {
-            occupied.push(r);
-            pushed += 1;
-        }
-    }
-    return pushed;
-}
-
 const PositionEditor: React.FC<{
     el: HTMLElement;
     onStyle: (prop: string, value: string) => void;
@@ -4988,18 +4907,13 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
             const left = formatLength(parseFloat(d.el.style.left) || 0, d.unit);
             const top = formatLength(parseFloat(d.el.style.top) || 0, d.unit);
             commitPosition(d.el, d.locator, d.mode, left, top);
-            const movedEls: HTMLElement[] = [d.el];
             for (const c of d.companions || []) {
                 const cLeft = formatLength(parseFloat(c.el.style.left) || 0, d.unit);
                 const cTop = formatLength(parseFloat(c.el.style.top) || 0, d.unit);
                 commitPosition(c.el, c.locator, 'absolute', cLeft, cTop);
                 c.el.removeAttribute('data-xslt-dragging');
-                movedEls.push(c.el);
             }
-            const pushed = pushOverlappingAbsoluteDown(movedEls, commitPosition);
-            if (pushed > 0) {
-                setSaveMessage(`↕ ${i18n.t('editor.move.pushedDown', { count: pushed })}`);
-            }
+            // Çakışan objeleri otomatik aşağı kaydırma YOK — alan içi düzeni bozuyordu.
             if (selectedObjectRef.current?.element !== d.el) openSelection(null, d.el, d.locator);
             setPositionRev(r => r + 1);
         };
@@ -5013,6 +4927,16 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
             let el: HTMLElement | null = null;
             let locator: PreviewLocator | null = null;
             if (obj) {
+                // Tablo/kart hücresindeki akış objesi: serbest sürükleyince absolute’e
+                // dönüp satır/alan düzenini bozar. Yalnız zaten absolute/fixed ise sürükle;
+                // diğerleri seçim + ↕ Taşı / Konum ile taşınır.
+                const inCell = !!obj.closest('td, th');
+                if (inCell) {
+                    const pos = obj.style.position
+                        || doc.defaultView?.getComputedStyle(obj).position
+                        || '';
+                    if (pos !== 'absolute' && pos !== 'fixed') return;
+                }
                 el = obj;
                 locator = { kind: 'obj', id: obj.getAttribute('data-xslt-obj') || '' };
             } else if (sel?.element && sel.locator?.kind === 'img' && sel.element.contains(target)) {
