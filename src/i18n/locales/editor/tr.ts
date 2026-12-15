@@ -78,7 +78,7 @@ const editor = {
             absolute: 'Sayfanın sol üst köşesine göre konum. Önizlemede objeyi sürükleyerek de taşıyabilirsiniz.',
             absoluteInCell: 'Konum bu tablo hücresine göredir; sürükleyerek hücre içinde istediğiniz yere koyabilirsiniz. Nihai gösterimde satır kayması olmaz.',
             relative: 'Obje yerini korur, X/Y kadar kaydırılarak gösterilir. Sürükleyerek de kaydırabilirsiniz.',
-            static: 'Obje sayfa akışında durur. Önizlemede sürüklerseniz "Sayfada sabit" konuma geçer.',
+            static: 'Obje sayfa akışında durur. Tablo/kart hücreleri sürüklenmez (düzen bozulmasın); taşımak için ↕ Taşı kullanın. Serbest objeler sürüklenince "Sayfada sabit" olur.',
         },
     },
     formula: {
