@@ -80,7 +80,11 @@ import {
     addEmptyRowAfter, duplicateRowAfter, removeSummaryRow, countSiblingRows,
     elevateCellTargetToRow, isValidRowDropTarget, addConfiguredRowAfter, moveSummaryRowBy, type SummaryCellSpec,
 } from './utils/tableRows';
-import { limitXmlLinesForPreview } from './utils/previewLineLimit';
+import {
+    limitXmlLinesForPreview,
+    collapseExtraLineRowsInHtml,
+    collapseExtraLineRowsInLiveDocument,
+} from './utils/previewLineLimit';
 import { computeAlignDeltas, type AlignKind } from './utils/alignSelection';
 import { BG_FITS, readPageBackground, writePageBackground, imageFileToDataUrl, type PageBackground } from './utils/pageBackground';
 import { addTestWatermark, stripTestWatermark, stripLeadingBom } from './utils/testWatermark';
@@ -2341,9 +2345,10 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
             // TaxTotal / LegalMonetaryTotal aynen kalır → alt toplam bozulmaz.
             const limited = limitXmlLinesForPreview(cleanXml, 1);
             cleanXml = limited.xml;
-            setPreviewLineLimit(limited.total > limited.kept
+            const lineInfo = limited.total > limited.kept
                 ? { total: limited.total, kept: limited.kept }
-                : null);
+                : null;
+            setPreviewLineLimit(lineInfo);
 
             // Sprint 11 Aşama 6 + 8 — koordinatlı annotated render + comment-marker
             // tracking. renderAndAnnotateXslt instrumented XSLT kullanır, her
@@ -2354,6 +2359,19 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
                 annotateLiteralTags(xsltInstrumented.instrumentedXslt),
                 xsltInstrumented.bindings
             );
+            // XML kesilse bile XSLT fazla satır basarsa HTML’de gizle; satır aralığı
+            // (çizgi ayrımı) ilk satırda min-height ile korunur.
+            let previewOut = result.html;
+            if (!result.error && previewOut) {
+                const collapsed = collapseExtraLineRowsInHtml(previewOut, 1);
+                previewOut = collapsed.html;
+                if (collapsed.hidden > 0) {
+                    setPreviewLineLimit({
+                        total: Math.max(lineInfo?.total ?? 0, collapsed.dataRows),
+                        kept: 1,
+                    });
+                }
+            }
             // Stil/metin düzenlemesi sonrası yeniden render'da önizleme başa
             // atlamasın — yeni doküman yüklenince bu konuma dönülür.
             if (pendingPreviewScrollRef.current !== null) {
@@ -2362,7 +2380,7 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
             } else {
                 previewScrollRef.current = iframeRef.current?.contentWindow?.scrollY ?? 0;
             }
-            setPreviewHtml(result.html);
+            setPreviewHtml(previewOut);
             setPreviewError(result.error);
             setRenderDurationMs(result.durationMs);
             // Sprint 16 Aşama 4 — Render edilen binding index'leri.
@@ -4696,6 +4714,15 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
                 setIframeContentHeight(h);
                 console.log(`[XSLTEditor] iframe measured — body.scrollHeight=${h}px`);
             };
+            // Kalem tablosu: canlı layout’ta çizgiden çizgiye aralığı ölç, fazla satırları sil.
+            const liveCollapse = collapseExtraLineRowsInLiveDocument(doc, 1);
+            if (liveCollapse.hidden > 0) {
+                setPreviewLineLimit({
+                    total: Math.max(liveCollapse.dataRows, 1 + liveCollapse.hidden),
+                    kept: 1,
+                });
+            }
+
             measureHeight();
             setTimeout(measureHeight, 50);
             setTimeout(measureHeight, 300);
@@ -4849,6 +4876,16 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
         const body = doc.body;
         const scrollH = body.scrollHeight || body.offsetHeight || 800;
         setIframeContentHeight(scrollH);
+        // HTML aşaması kaçırdıysa: canlıda çizgi aralığını ölçüp fazla kalemleri sil.
+        {
+            const liveCollapse = collapseExtraLineRowsInLiveDocument(doc, 1);
+            if (liveCollapse.hidden > 0) {
+                setPreviewLineLimit({
+                    total: Math.max(liveCollapse.dataRows, 1 + liveCollapse.hidden),
+                    kept: 1,
+                });
+            }
+        }
         // Sprint 16 — Event delegation: doc.addEventListener (body yerine).
         // Büyük XSLT'lerde (Antrepo 130k chars) body yavaş hazırlanıyor veya
         // re-render'da body'si değişebiliyor → body'sine bind listener kayboluyor.
