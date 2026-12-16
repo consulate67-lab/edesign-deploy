@@ -962,19 +962,33 @@ type DecimalFormatName = keyof typeof DECIMAL_FORMATS;
 const DECIMAL_FORMAT_BY_STYLE: Record<NumberStyle, DecimalFormatName> = { dot: 'edesign-en', space: 'edesign-fr', comma: 'edesign-tr' };
 const decimalFormatOf = (lang: DocLanguage): DecimalFormatName => DECIMAL_FORMAT_BY_STYLE[numberStyleOf(lang)];
 
+/** Tek decimal-format bildirimi (NaN/Infinity boş — format-number "NaN" yazmasın). */
+const decimalFormatDecl = (name: DecimalFormatName): string => {
+    const { decimal, grouping } = DECIMAL_FORMATS[name];
+    const g = grouping === '\u00a0' ? '&#160;' : grouping;
+    return `<xsl:decimal-format name="${name}" decimal-separator="${decimal}" grouping-separator="${g}" NaN="" infinity=""/>`;
+};
+
 /** format-number ifadelerinin kullandığı (edesign-*) decimal-format bildirimlerinden eksik olanları ekler. */
 export function ensureDecimalFormat(xslt: string): string {
     const used = new Set([...xslt.matchAll(/'(edesign-(?:tr|en|fr))'\s*\)/g)].map(m => m[1] as DecimalFormatName));
-    const missing = [...used].filter(name => !xslt.includes(`name="${name}"`));
-    if (!missing.length) return xslt;
-    const m = xslt.match(/<xsl:(stylesheet|transform)\b[^>]*>/);
-    if (!m || m.index === undefined) return xslt;
+    if (!used.size) return xslt;
+    let next = xslt;
+    // Eski bildirilerde NaN/infinity yoksa "NaN" metni görünür → bildirimi güncelle.
+    for (const name of used) {
+        const re = new RegExp(`<xsl:decimal-format\\b[^>]*\\bname="${name}"[^>]*/>`, 'i');
+        const hit = next.match(re);
+        if (hit && (!/\bNaN\s*=/i.test(hit[0]) || !/\binfinity\s*=/i.test(hit[0]))) {
+            next = next.replace(re, decimalFormatDecl(name));
+        }
+    }
+    const missing = [...used].filter(name => !next.includes(`name="${name}"`));
+    if (!missing.length) return next;
+    const m = next.match(/<xsl:(stylesheet|transform)\b[^>]*>/);
+    if (!m || m.index === undefined) return next;
     const at = m.index + m[0].length;
-    const decls = missing.map(name => {
-        const { decimal, grouping } = DECIMAL_FORMATS[name];
-        return `\n<xsl:decimal-format name="${name}" decimal-separator="${decimal}" grouping-separator="${grouping === '\u00a0' ? '&#160;' : grouping}"/>`;
-    }).join('');
-    return `${xslt.slice(0, at)}${decls}${xslt.slice(at)}`;
+    const decls = missing.map(name => `\n${decimalFormatDecl(name)}`).join('');
+    return `${next.slice(0, at)}${decls}${next.slice(at)}`;
 }
 
 export const numberPattern = (decimals: number, lang: DocLanguage = 'tr') => {
@@ -1184,15 +1198,16 @@ function rateFieldContent(f: CatalogField, inLine: boolean, lang: DocLanguage, d
             : '';
         if (lineExtXp) {
             whens.push(
-                `<xsl:when test="${amtXp} and ${lineExtXp}"><xsl:value-of select="${percent(`${amtXp} div (${lineExtXp} + ${amtXp})`)}"/></xsl:when>`,
+                `<xsl:when test="${amtXp} and ${lineExtXp} and number(${lineExtXp} + ${amtXp}) != 0"><xsl:value-of select="${percent(`${amtXp} div (${lineExtXp} + ${amtXp})`)}"/></xsl:when>`,
             );
         }
     } else {
         const root = f.path.split('/')[0];
         const allowXp = escapeSelect(xpathForCatalogPath(`${root}/LegalMonetaryTotal/AllowanceTotalAmount`));
         const lineExtXp = escapeSelect(xpathForCatalogPath(`${root}/LegalMonetaryTotal/LineExtensionAmount`));
+        // İskonto ÷ mal hizmet; bölen 0 veya NaN ise oran yazılmaz.
         whens.push(
-            `<xsl:when test="${allowXp} and ${lineExtXp} and number(${lineExtXp}) != 0"><xsl:value-of select="${percent(`${allowXp} div ${lineExtXp}`)}"/></xsl:when>`,
+            `<xsl:when test="${allowXp} and ${lineExtXp} and number(${lineExtXp}) != 0 and string(number(${allowXp} div ${lineExtXp})) != 'NaN'"><xsl:value-of select="${percent(`${allowXp} div ${lineExtXp}`)}"/></xsl:when>`,
         );
     }
     return `<xsl:choose>${whens.join('')}</xsl:choose>`;
@@ -1395,9 +1410,9 @@ export const formulaAttrs = (m: FormulaModel): [string, string][] => [
  * Formülde bir alanın sayısal değeri. Satır alanları satır içinde o satırın
  * değeri, satır dışında tüm satırların toplamıdır; boş / sayı olmayan
  * değerler 0 sayılır (eksik alan sonucu NaN yapmasın).
+ * Belge düzeyi tutarlar da sum(...) ile alınır — number(boş) = NaN olmasın.
  */
 function formulaOperand(f: CatalogField, inLine: boolean): string {
-    if (!isLineField(f)) return `number(${fieldXPath(f)})`;
     return `sum(${fieldXPath(f, inLine)}[number(.) = number(.)])`;
 }
 
@@ -1408,8 +1423,8 @@ export const formulaSumsLines = (m: FormulaModel, catalog: CatalogField[], inLin
     return keys.some(k => { const f = catalog.find(x => x.key === k); return !!f && isLineField(f); });
 };
 
-/** Formülün XPath ifadesi ve görünürlük için ilk terimi; alan bulunamazsa null. */
-export function formulaExpression(m: FormulaModel, catalog: CatalogField[], inLine: boolean): { a: string; expr: string } | null {
+/** Formülün XPath ifadesi ve görünürlük için terimler; alan bulunamazsa null. */
+export function formulaExpression(m: FormulaModel, catalog: CatalogField[], inLine: boolean): { a: string; b?: string; expr: string } | null {
     const fa = catalog.find(f => f.key === m.a);
     if (!fa) return null;
     const a = formulaOperand(fa, inLine);
@@ -1429,7 +1444,7 @@ export function formulaExpression(m: FormulaModel, catalog: CatalogField[], inLi
         : m.op === 'div' ? `${a} div ${b}`
         : m.op === 'add' ? `${a} + ${b}`
         : `${a} - ${b}`;
-    return { a, expr };
+    return { a, b, expr };
 }
 
 /**
@@ -1465,7 +1480,14 @@ export function formulaContent(m: FormulaModel, catalog: CatalogField[], inLine:
     const fx = formulaExpression(m, catalog, inLine);
     if (!fx) return null;
     const cur = currencySuffixFromDoc(m.currency ?? 'none');
-    let body = `${escapeText(m.label)}<xsl:if test="string(${fx.a}) != 'NaN'"><xsl:value-of select="${formatted(fx.expr, m.decimals, lang)}"/>${cur}</xsl:if>${escapeText(m.suffix)}`;
+    // Bölmede bölen 0/NaN → Infinity/NaN yazılmasın; sonuç da kontrol edilir.
+    const guards = [`string(number(${fx.a})) != 'NaN'`];
+    if (fx.b !== undefined) {
+        guards.push(`string(number(${fx.b})) != 'NaN'`);
+        if (m.op === 'div') guards.push(`number(${fx.b}) != 0`);
+    }
+    guards.push(`string(number(${fx.expr})) != 'NaN'`);
+    let body = `${escapeText(m.label)}<xsl:if test="${guards.join(' and ')}"><xsl:value-of select="${formatted(fx.expr, m.decimals, lang)}"/>${cur}</xsl:if>${escapeText(m.suffix)}`;
     // Gönderim alan adı: görünen değere dokunulmaz; şablon kontrolü için yol bildirilir.
     const exportKey = m.exportField?.trim();
     if (exportKey) {
