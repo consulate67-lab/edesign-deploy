@@ -563,11 +563,12 @@ const editor: typeof tr = {
     },
     cards: {
         title: 'Card block (SELLER / BUYER)',
-        note: 'Drag only writes left/top; the XSLT/HTML skeleton is not moved. SELLER/BUYER shift together; the line-item table stays put.',
+        note: 'Dragging one box (e.g. invoice details) moves only that box. To move the whole SELLER/BUYER block together, click «Select card block» first.',
         move: 'Select card block',
-        moveHint: 'Selects the whole card table; then drag in the preview',
-        dragHint: 'Drag to update coordinates without tearing table rows/cells out of the document.',
+        moveHint: 'Selects the whole card table for moving together',
+        dragHint: 'Use this button then drag to move the whole block. For a single box, select that box and drag.',
     },
+
 
 
 

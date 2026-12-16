@@ -4896,20 +4896,18 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
         };
         let drag: DragState | null = null;
         /**
-         * SATICI/SAYIN kartı: hücre / akış içi içerik seçiliyse tüm table.cards
-         * relative kaydırılır (absolute değil → alttaki kalem tablosu zıplamaz).
-         * Zaten absolute olan iç alanlar kendi sürüklemesine bırakılır.
+         * Kart bloğu: yalnız <table> seçiliyken (Kart bloğunu seç) birlikte kayar.
+         * Hücre / FATURA BİLGİLERİ div’i sürüklenince tüm tabloya yükseltilmez —
+         * aksi halde “birini hareket ettirince hepsi hareket ediyor”.
          */
         const beginCardTableDrag = (from: HTMLElement, ev: MouseEvent): boolean => {
             if (design.paid) return false;
             const ctx = findCardTableContext(from, xsltContentRef.current);
-            if (!ctx) return false;
-            if (from !== ctx.table && readPositionMode(from) === 'absolute') return false;
+            if (!ctx || from !== ctx.table) return false;
             const ordinal = Number(ctx.table.getAttribute('data-xsrc'));
             if (Number.isNaN(ordinal)) return false;
             if (!placementOfElement(xsltContentRef.current, ordinal).movable) return false;
             const same = Array.from(ctx.table.ownerDocument.querySelectorAll(`[data-xsrc="${ordinal}"]`));
-            // Kart tablosu her zaman relative kaydırılır (absolute/DOM taşıma yok).
             ev.preventDefault();
             drag = {
                 el: ctx.table,
@@ -5078,14 +5076,14 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
             if (target.closest?.('[data-band-handle]')) return;
             const obj = target.closest?.('[data-xslt-obj]') as HTMLElement | null;
             const sel = selectedObjectRef.current;
-            // Kart bloğu (SATICI/SAYIN): hücre değil tüm tablo taşınır.
+            // Kart bloğu: yalnız tablo seçiliyse (Kart bloğunu seç) birlikte kayar.
             if (sel?.element && sel.element.contains(target) && beginCardTableDrag(sel.element, e)) return;
             // Özet satır (Mal/Hizmet Toplamı vb.): seçili hücre/satır sürüklenince tüm <tr> taşınır.
             if (sel?.element && sel.element.contains(target) && beginSummaryRowDrag(sel.element, e)) return;
             let el: HTMLElement | null = null;
             let locator: PreviewLocator | null = null;
             if (obj) {
-                if (flowLockedInTable(obj)) return;
+                if (isTableStructureEl(obj)) return;
                 el = obj;
                 locator = { kind: 'obj', id: obj.getAttribute('data-xslt-obj') || '' };
             } else if (sel?.element && sel.locator?.kind === 'img' && sel.element.contains(target)) {
@@ -5093,7 +5091,7 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
                 locator = sel.locator;
             } else if (sel?.element && sel.locator?.kind === 'bind' && sel.element.contains(target)
                 && bindPlacement(xsltContentRef.current, sel.locator.index).movable) {
-                if (flowLockedInTable(sel.element)) return;
+                if (isTableStructureEl(sel.element)) return;
                 el = sel.element;
                 locator = sel.locator;
             } else if (sel?.element && sel.locator?.kind === 'bind' && sel.element.contains(target) && !design.paid
@@ -5104,17 +5102,16 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
                 return;
             } else if (sel?.element && sel.locator?.kind === 'el' && sel.element.contains(target)
                 && placementOfElement(xsltContentRef.current, sel.locator.ordinal).movable) {
-                // DOM’da td/tr olsa bile (ordinal uyumsuzluğu) absolute’e çevirme.
-                if (flowLockedInTable(sel.element)) return;
+                // td/tr/table değil; FATURA BİLGİLERİ gibi iç div tek başına relative kayar.
+                if (isTableStructureEl(sel.element)) return;
                 el = sel.element;
                 locator = sel.locator;
             }
-            // el + detach=cell sürüklemesi kapatıldı: td’yi absolute yapıp kart düzenini bozuyordu.
-            // Hücre taşımak için ↕ Taşı kullanın.
             if (!el || !locator) return;
-            if (flowLockedInTable(el)) return;
+            if (isTableStructureEl(el)) return;
             e.preventDefault();
-            drag = { el, locator, sx: e.clientX, sy: e.clientY, started: false, mode: 'absolute', unit: 'px', left: 0, top: 0, scale: 1 };
+            const startMode = readPositionMode(el) === 'absolute' ? 'absolute' : 'relative';
+            drag = { el, locator, sx: e.clientX, sy: e.clientY, started: false, mode: startMode, unit: 'px', left: 0, top: 0, scale: 1 };
         };
         const mouseMoveHandler = (e: MouseEvent) => {
             if (!drag) return;
@@ -5163,8 +5160,8 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
                     return;
                 }
                 const el = drag.el;
-                // Kart tablosu bütünü: hücre kilitine takılmaz; tablo absolute taşınır.
-                if (!drag.cardTable && flowLockedInTable(el, doc)) {
+                // Tablo iskeleti (td/tr/table) sürüklenmez; kart bloğu hariç.
+                if (!drag.cardTable && isTableStructureEl(el)) {
                     drag = null;
                     return;
                 }
@@ -5172,7 +5169,6 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
                 drag.unit = parseLength(el.style.left || el.style.top || '').unit;
                 drag.mode = readPositionMode(el);
                 if (drag.cardTable) {
-                    // pdfme tarzı: yalnız left/top; tabloyu absolute/DOM taşıma yok.
                     el.style.position = 'relative';
                     drag.mode = 'relative';
                     const cs = doc.defaultView?.getComputedStyle(el);
@@ -5183,41 +5179,21 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
                     e.preventDefault();
                     return;
                 }
-                // Akıştaki (static) öğe: absolute YAPMA (düzen bozulur).
-                // Kart tablosundaysa tüm bloğu relative kaydır; değilse öğeyi relative yap.
-                if (drag.mode === 'static') {
-                    const cardCtx = findCardTableContext(el, xsltContentRef.current);
-                    if (cardCtx) {
-                        const ordinal = Number(cardCtx.table.getAttribute('data-xsrc'));
-                        if (!Number.isNaN(ordinal) && placementOfElement(xsltContentRef.current, ordinal).movable) {
-                            const same = Array.from(cardCtx.table.ownerDocument.querySelectorAll(`[data-xsrc="${ordinal}"]`));
-                            drag.el = cardCtx.table;
-                            drag.locator = { kind: 'el', ordinal, nth: Math.max(0, same.indexOf(cardCtx.table)) };
-                            drag.cardTable = true;
-                            drag.mode = 'relative';
-                            cardCtx.table.style.position = 'relative';
-                            const cs = doc.defaultView?.getComputedStyle(cardCtx.table);
-                            drag.left = parseLength(cardCtx.table.style.left || '').px || parseFloat(cs?.left || '') || 0;
-                            drag.top = parseLength(cardCtx.table.style.top || '').px || parseFloat(cs?.top || '') || 0;
-                            drag.scale = clientScale(cardCtx.table);
-                            cardCtx.table.setAttribute('data-xslt-dragging', '');
-                            e.preventDefault();
-                            return;
-                        }
-                    }
-                    if (!isTableStructureEl(el) && drag.locator.kind === 'el'
-                        && placementOfElement(xsltContentRef.current, drag.locator.ordinal).movable) {
-                        el.style.position = 'relative';
-                        drag.mode = 'relative';
-                        drag.left = parseLength(el.style.left || '').px || 0;
-                        drag.top = parseLength(el.style.top || '').px || 0;
-                        drag.scale = clientScale(el);
-                        el.setAttribute('data-xslt-dragging', '');
-                        e.preventDefault();
+                // Tek öğe: absolute yapma / tabloya yükseltme yok — yalnız bu öğeyi relative kaydır.
+                if (drag.mode === 'static' || drag.mode === 'relative') {
+                    if (isTableStructureEl(el)) {
+                        drag = null;
+                        setSaveMessage(`⚠ ${i18n.t('editor.position.flowDragBlocked')}`);
                         return;
                     }
-                    drag = null;
-                    setSaveMessage(`⚠ ${i18n.t('editor.position.flowDragBlocked')}`);
+                    el.style.position = 'relative';
+                    drag.mode = 'relative';
+                    const cs = doc.defaultView?.getComputedStyle(el);
+                    drag.left = parseLength(el.style.left || '').px || parseFloat(cs?.left || '') || 0;
+                    drag.top = parseLength(el.style.top || '').px || parseFloat(cs?.top || '') || 0;
+                    drag.scale = clientScale(el);
+                    el.setAttribute('data-xslt-dragging', '');
+                    e.preventDefault();
                     return;
                 }
                 if (drag.mode === 'absolute' && (needsPageAnchor(el) || absoluteEscapedFromCell(el))) {

@@ -561,10 +561,10 @@ const editor = {
     },
     cards: {
         title: 'Kart bloğu (SATICI / SAYIN)',
-        note: 'Sürükleme yalnız kaydırma (left/top) yazar; XSLT/HTML iskeleti taşınmaz. SATICI/SAYIN birlikte kayar, kalem tablosu yerinde kalır.',
+        note: 'Tek alanı (ör. FATURA BİLGİLERİ) sürükleyince yalnız o kayar. Tüm SATICI/SAYIN bloğunu birlikte taşımak için «Kart bloğunu seç» deyin.',
         move: 'Kart bloğunu seç',
-        moveHint: 'Tüm kart tablosunu seçer; ardından önizlemede sürükleyin',
-        dragHint: 'Sürükleyin: koordinat güncellenir, tablo satırları/hücreleri yerinden kopmaz.',
+        moveHint: 'Tüm kart tablosunu seçer; birlikte sürüklemek için bunu kullanın',
+        dragHint: 'Bloğu birlikte taşımak için önce bu düğme, sonra sürükleyin. Tek kutu için kutuyu seçip sürükleyin.',
     },
     rows: {
         title: 'Alt toplam / özet satırı',
