@@ -182,9 +182,10 @@ const editor = {
         footer: 'Alt alan',
         toggle: 'Bantlar',
         toggleHint: 'FastReport benzeri tasarım bantları (yalnız yardımcı). Sınır değerleri tarayıcıda saklanır; XSLT’ye çizgi yazılmaz. A4 çerçevesi her zaman görünür.',
-        catalogHint: 'Bant çizgileri yalnız görsel yardımcıdır; sürükleyince fatura objeleri / eklenen alanlar yerinden oynamaz. Objeyi taşımak için doğrudan sürükleyin veya ↕ Taşı kullanın. Kesikli kutu yazdırma sayfa sınırını gösterir.',
-        shifted: 'Bant sınırı güncellendi (objeler yerinde kaldı).',
+        catalogHint: 'İki mavi çizgi (orta alan) kalem satır yüksekliğini ayarlar; daraltınca satır kısalır. Fatura objeleri bantla kaymaz — taşımak için doğrudan sürükleyin. Kesikli kutu yazdırma sayfa sınırını gösterir.',
+        shifted: 'Bant sınırı güncellendi; kalem satır yüksekliği orta alana göre ayarlandı.',
         noneBelow: 'Bant sınırı güncellendi. Fatura içeriği bantla kaydırılmaz.',
+        rowHeightSynced: 'Orta alan → kalem satır yüksekliği güncellendi.',
         cleanedTransforms: 'Bozuk bant kaydırma (translateY) kalıntıları temizlendi; kolon hizası düzeltilmeli.',
     },
     preview: {

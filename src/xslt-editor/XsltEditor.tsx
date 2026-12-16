@@ -85,6 +85,10 @@ import {
     collapseExtraLineRowsInHtml,
     collapseExtraLineRowsInLiveDocument,
 } from './utils/previewLineLimit';
+import {
+    applyDetailBandLineRowHeight,
+    persistBandLineRowHeightsToXslt,
+} from './utils/bandLineHeight';
 import { computeAlignDeltas, type AlignKind } from './utils/alignSelection';
 import { BG_FITS, readPageBackground, writePageBackground, imageFileToDataUrl, type PageBackground } from './utils/pageBackground';
 import { addTestWatermark, stripTestWatermark, stripLeadingBom } from './utils/testWatermark';
@@ -4616,11 +4620,22 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
     }, [flushSourceEdits, resolveSourceTag, footerObjectIds]);
 
     const commitBandShift = useCallback((layout: DesignBandLayout) => {
-        // Bant yalnız görsel yardımcı — objelerin XSLT konumuna dokunulmaz
-        // (sonradan eklenen absolute alanlar + tablolar birlikte kayınca bozuluyordu).
+        // Obje kaydırma yok; orta alan yüksekliği → kalem satır yüksekliği (XSLT’ye yazılır).
         bandLayoutRef.current = layout;
         saveBandLayout(layout, customUpload ? 'custom-upload' : (design.id ?? bandStorageId));
+        const doc = iframeRef.current?.contentDocument;
+        const page = doc ? (pageRootOf(doc) || doc.body) : null;
+        if (doc && page) {
+            applyDetailBandLineRowHeight(page, layout, xsltContentRef.current);
+            const next = persistBandLineRowHeightsToXslt(doc, xsltContentRef.current);
+            if (next !== xsltContentRef.current) {
+                xsltContentRef.current = next;
+                editKeyRef.current = `band-row-h:${Date.now()}`;
+                setXsltContent(next);
+            }
+        }
         setBandLayout(layout);
+        setSaveMessage(i18n.t('editor.bands.rowHeightSynced'));
     }, [design.id, bandStorageId, customUpload]);
 
     persistLiveLayoutToXsltRef.current = persistLiveLayoutToXslt;
@@ -4631,6 +4646,8 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
         const page = pageRootOf(doc) || doc.body;
         // A4 rehberi her zaman (yazdırma sınırı tasarımda görünsün); bantlar ayrı aç/kapa.
         syncA4PageGuide(page, true);
+        // Orta alan ↔ kalem satır yüksekliği (yükleme / bant değişimi).
+        applyDetailBandLineRowHeight(page, bandLayoutRef.current, xsltContentRef.current);
         syncDesignBandOverlay(
             page,
             bandLayoutRef.current,
@@ -4638,7 +4655,10 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
             bandsVisibleRef.current,
             {
                 getLayout: () => bandLayoutRef.current,
-                setLayoutLive: (layout) => { bandLayoutRef.current = layout; },
+                setLayoutLive: (layout) => {
+                    bandLayoutRef.current = layout;
+                    applyDetailBandLineRowHeight(page, layout, xsltContentRef.current);
+                },
                 onDragEnd: commitBandShift,
             },
         );

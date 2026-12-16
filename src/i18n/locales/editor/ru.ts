@@ -187,6 +187,7 @@ const editor: typeof tr = {
         catalogHint: 'Полосы — только помощь по размещению; любое поле в любой полосе.',
         shifted: '{{count}} объект(ов) сдвинуто вместе с полосой.',
         noneBelow: 'No objects below the divider to shift.',
+        rowHeightSynced: 'Detail band → line-item row height updated.',
         cleanedTransforms: 'Broken band-shift transforms were cleaned.',
     },
     preview: {

@@ -187,6 +187,7 @@ const editor: typeof tr = {
         catalogHint: 'Faixas são só ajuda de layout; qualquer campo pode ir em qualquer faixa.',
         shifted: '{{count}} objeto(s) reposicionado(s) com a faixa.',
         noneBelow: 'No objects below the divider to shift.',
+        rowHeightSynced: 'Detail band → line-item row height updated.',
         cleanedTransforms: 'Broken band-shift transforms were cleaned.',
     },
     preview: {

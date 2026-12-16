@@ -184,9 +184,10 @@ const editor: typeof tr = {
         footer: 'Bottom band',
         toggle: 'Bands',
         toggleHint: 'FastReport-like design bands (aid only). Boundaries are stored in the browser; lines are not written to XSLT. The A4 frame is always visible.',
-        catalogHint: 'Band lines are visual aids only; dragging them does not move invoice objects or added fields. Drag an object directly or use ↕ Move. The dashed box shows the print page boundary.',
-        shifted: 'Band boundary updated (objects left in place).',
+        catalogHint: 'The two blue lines (detail band) set line-item row height; narrowing shortens the row. Invoice objects are not shifted by bands — drag them directly. The dashed box shows the print page boundary.',
+        shifted: 'Band boundary updated; line-item row height matched the detail band.',
         noneBelow: 'Band boundary updated. Invoice content is not shifted by bands.',
+        rowHeightSynced: 'Detail band → line-item row height updated.',
         cleanedTransforms: 'Broken band-shift (translateY) leftovers were cleaned; column alignment should recover.',
     },
     preview: {

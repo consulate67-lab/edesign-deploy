@@ -5,10 +5,9 @@
  * Sınır oranları (masterEnd / detailEnd) tasarım kimliğine göre localStorage’da
  * tutulur.
  *
- * Bant sınırı sürüklenince YALNIZ görsel bant overlay güncellenir —
- * fatura objeleri / sonradan eklenen alanlar / tablolar XSLT konumuna
- * dokunulmaz (eski “objeleri kaydır” davranışı kayma ve üst üste binme
- * üretiyordu).
+ * Bant sınırı sürüklenince fatura objeleri kaydırılmaz (eski davranış
+ * kayma üretiyordu). Orta alan (detail) yüksekliği kalem satır yüksekliğine
+ * bağlanır — FastReport detail band modeli.
  */
 
 export type DesignBandId = 'master' | 'detail' | 'footer';

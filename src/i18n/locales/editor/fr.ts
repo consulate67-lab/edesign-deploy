@@ -187,6 +187,7 @@ const editor: typeof tr = {
         catalogHint: 'Les bandes aident seulement au placement ; tout champ peut aller dans toute bande.',
         shifted: '{{count}} objet(s) repositionné(s) avec la bande.',
         noneBelow: 'No objects below the divider to shift.',
+        rowHeightSynced: 'Detail band → line-item row height updated.',
         cleanedTransforms: 'Broken band-shift transforms were cleaned.',
     },
     preview: {
