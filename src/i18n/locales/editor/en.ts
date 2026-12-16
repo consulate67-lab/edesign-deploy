@@ -561,6 +561,13 @@ const editor: typeof tr = {
         selectGroup: 'Select all ({{count}})',
         groupTooFew: 'At least 2 portable fields are needed to align.',
     },
+    cards: {
+        title: 'Card block (SELLER / BUYER)',
+        note: 'Side-by-side card cells are not made absolute one-by-one (layout breaks). The whole card table moves together.',
+        move: 'Move card block',
+        moveHint: 'SELLER and BUYER move together; click the target',
+        dragHint: 'Or drag the selected card in the preview — SELLER and BUYER slide together.',
+    },
     rows: {
         title: 'Subtotal / summary row',
         note: 'You can add, duplicate, delete, or reorder summary rows outside the line-item table with ↑↓. When adding a row, pick fields from the left XSLT catalog.',

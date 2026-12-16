@@ -76,7 +76,8 @@ import {
     setElementHiddenInXslt, isHiddenOpenTag, type ColumnAction,
 } from './utils/tableColumns';
 import {
-    findSummaryTableContext, addEmptyRowAfter, duplicateRowAfter, removeSummaryRow, countSiblingRows,
+    findSummaryTableContext, findCardTableContext,
+    addEmptyRowAfter, duplicateRowAfter, removeSummaryRow, countSiblingRows,
     elevateCellTargetToRow, isValidRowDropTarget, addConfiguredRowAfter, moveSummaryRowBy, type SummaryCellSpec,
 } from './utils/tableRows';
 import { computeAlignDeltas, type AlignKind } from './utils/alignSelection';
@@ -3181,6 +3182,10 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
         () => findSummaryTableContext(selectedObject?.element ?? null, xsltContent),
         [selectedObject, xsltContent],
     );
+    const selectedCardCtx = useMemo(
+        () => findCardTableContext(selectedObject?.element ?? null, xsltContent),
+        [selectedObject, xsltContent],
+    );
 
     /** Taşınacak öğenin önizlemedeki kutusunu XSLT stilinde px olarak sabitler. */
     const freezeSelectedSizeIntoXslt = useCallback((xslt: string, tag: SourceTag): string => {
@@ -4844,11 +4849,32 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
             companions?: DragCompanion[];
             /** Özet/alt toplam satırı: absolute değil, kardeş <tr> sırası. */
             summaryRow?: boolean;
+            /** SATICI/SAYIN kart tablosu: hücre değil tüm <table> absolute taşınır. */
+            cardTable?: boolean;
             lastX?: number;
             lastY?: number;
             originOpacity?: string;
         };
         let drag: DragState | null = null;
+        /** Yan yana kart hücresi → tüm table.cards bloğu. */
+        const beginCardTableDrag = (from: HTMLElement, ev: MouseEvent): boolean => {
+            if (design.paid) return false;
+            const ctx = findCardTableContext(from, xsltContentRef.current);
+            if (!ctx) return false;
+            const ordinal = Number(ctx.table.getAttribute('data-xsrc'));
+            if (Number.isNaN(ordinal)) return false;
+            if (!placementOfElement(xsltContentRef.current, ordinal).movable) return false;
+            const same = Array.from(ctx.table.ownerDocument.querySelectorAll(`[data-xsrc="${ordinal}"]`));
+            ev.preventDefault();
+            drag = {
+                el: ctx.table,
+                locator: { kind: 'el', ordinal, nth: Math.max(0, same.indexOf(ctx.table)) },
+                sx: ev.clientX, sy: ev.clientY, started: false,
+                mode: 'absolute', unit: 'px', left: 0, top: 0, scale: 1,
+                cardTable: true, lastX: ev.clientX, lastY: ev.clientY,
+            };
+            return true;
+        };
         /** Özet satır hücresi seçiliyse sürükleme birimi = tüm <tr>. */
         const beginSummaryRowDrag = (from: HTMLElement, ev: MouseEvent): boolean => {
             if (design.paid) return false;
@@ -5007,6 +5033,8 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
             if (target.closest?.('[data-band-handle]')) return;
             const obj = target.closest?.('[data-xslt-obj]') as HTMLElement | null;
             const sel = selectedObjectRef.current;
+            // Kart bloğu (SATICI/SAYIN): hücre değil tüm tablo taşınır.
+            if (sel?.element && sel.element.contains(target) && beginCardTableDrag(sel.element, e)) return;
             // Özet satır (Mal/Hizmet Toplamı vb.): seçili hücre/satır sürüklenince tüm <tr> taşınır.
             if (sel?.element && sel.element.contains(target) && beginSummaryRowDrag(sel.element, e)) return;
             let el: HTMLElement | null = null;
@@ -5090,14 +5118,24 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
                     return;
                 }
                 const el = drag.el;
-                // Tablo hücresi/satırı absolute olmasın (SATICI kutusu kayması).
-                if (flowLockedInTable(el, doc)) {
+                // Kart tablosu bütünü: hücre kilitine takılmaz; tablo absolute taşınır.
+                if (!drag.cardTable && flowLockedInTable(el, doc)) {
                     drag = null;
                     return;
                 }
                 drag.started = true;
                 drag.unit = parseLength(el.style.left || el.style.top || '').unit;
                 drag.mode = readPositionMode(el);
+                if (drag.cardTable) {
+                    const pinned = pinAbsolute(el);
+                    drag.mode = 'absolute';
+                    drag.left = pinned.left;
+                    drag.top = pinned.top;
+                    drag.scale = clientScale(el);
+                    el.setAttribute('data-xslt-dragging', '');
+                    e.preventDefault();
+                    return;
+                }
                 // KRİTİK: Akıştaki (static) öğeyi sürükleyince absolute yapma.
                 // SATICI/SAYIN kartları ve eklenen alanlar sayfa dışına kaçıyordu.
                 // Serbest sürükleme yalnız zaten absolute/fixed olanlar için.
@@ -6932,6 +6970,33 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
                                                 </button>
                                             </div>
                                             {noteBox(t('editor.panel.column.note'), 'info')}
+                                        </div>
+                                    )}
+                                    {selectedCardCtx && el && !design.paid && (
+                                        <div data-card-table-actions>
+                                            {sectionTitle(t('editor.cards.title'), '#0369a1')}
+                                            {noteBox(t('editor.cards.note'), 'info')}
+                                            <button
+                                                type="button"
+                                                data-card-table-move
+                                                onClick={() => {
+                                                    const table = selectedCardCtx.table;
+                                                    const ordinal = Number(table.getAttribute('data-xsrc'));
+                                                    if (Number.isNaN(ordinal)) return;
+                                                    const same = Array.from(table.ownerDocument.querySelectorAll(`[data-xsrc="${ordinal}"]`));
+                                                    const nth = Math.max(0, same.indexOf(table));
+                                                    // Tabloyu seç; sürükleme beginCardTableDrag ile absolute taşır (hücreleri bozmaz).
+                                                    openSelection(null, table, { kind: 'el', ordinal, nth });
+                                                    setSaveMessage(`↕ ${t('editor.cards.dragHint')}`);
+                                                }}
+                                                title={t('editor.cards.moveHint')}
+                                                style={{ width: '100%', marginTop: '8px', padding: '7px 10px', background: 'rgba(14, 165, 233, 0.15)', border: '1px solid rgba(14, 165, 233, 0.45)', borderRadius: '4px', color: '#0369a1', fontSize: '11px', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}
+                                            >
+                                                ↕ {t('editor.cards.move')}
+                                            </button>
+                                            <div style={{ fontSize: '10px', color: '#64748b', marginTop: '6px', lineHeight: 1.4 }}>
+                                                {t('editor.cards.dragHint')}
+                                            </div>
                                         </div>
                                     )}
                                     {selectedSummaryCtx && el && !design.paid && (

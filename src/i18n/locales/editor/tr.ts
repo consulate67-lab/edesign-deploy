@@ -559,6 +559,13 @@ const editor = {
         selectGroup: 'Toplu seç ({{count}})',
         groupTooFew: 'Hizalamak için en az 2 taşınabilir alan gerekir.',
     },
+    cards: {
+        title: 'Kart bloğu (SATICI / SAYIN)',
+        note: 'Yan yana kart hücreleri tek tek absolute yapılmaz (düzen bozulur). Tüm kart tablosu birlikte taşınır.',
+        move: 'Kart bloğunu taşı',
+        moveHint: 'SATICI ve SAYIN birlikte taşınır; hedefe tıklayın',
+        dragHint: 'Ya da seçili kartı önizlemede sürükleyin — SATICI ve SAYIN beraber kayar.',
+    },
     rows: {
         title: 'Alt toplam / özet satırı',
         note: 'Kalem tablosu dışındaki özet satırlarını alta ekleyebilir, çoğaltabilir, silebilirsiniz. Sırayı değiştirmek için satırı sürükleyin veya ↑↓ / ↕ Satırı taşı kullanın. Satır eklerken soldaki XSLT alanlarından seçin.',

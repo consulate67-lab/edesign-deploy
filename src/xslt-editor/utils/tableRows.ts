@@ -31,6 +31,33 @@ export function tableHasLineRows(table: HTMLTableElement, xslt: string): boolean
     });
 }
 
+/**
+ * Yan yana kart tablosu (SATICI | SAYIN): tek satırda 2+ hücre veya class=cards.
+ * Özet satır sürüklemesi / ↑↓ buraya uygulanmaz — tüm tablo bir blok taşınır.
+ */
+export function isSideBySideCardTable(table: HTMLTableElement): boolean {
+    if (/\bcards\b/i.test(table.className)) return true;
+    if (table.rows.length === 1 && (table.rows[0]?.cells.length ?? 0) >= 2) return true;
+    return false;
+}
+
+export type CardTableContext = {
+    table: HTMLTableElement;
+    cell: HTMLTableCellElement | null;
+    tableTag: SourceTag;
+};
+
+/** SATICI/SAYIN gibi yan yana kart hücresi seçildiyse üst tabloyu döner. */
+export function findCardTableContext(start: Element | null, xslt: string): CardTableContext | null {
+    const table = (start?.closest?.('table') ?? null) as HTMLTableElement | null;
+    if (!table || !isSideBySideCardTable(table) || tableHasLineRows(table, xslt)) return null;
+    const tableOrd = ordinalOf(table);
+    const tableTag = tableOrd === null ? null : findLiteralTagByOrdinal(xslt, tableOrd);
+    if (!tableTag || tableTag.name.toLowerCase() !== 'table') return null;
+    const cell = start?.closest?.<HTMLTableCellElement>('td[data-xsrc], th[data-xsrc]') ?? null;
+    return { table, cell, tableTag };
+}
+
 /** Özet/alt toplam tablosundaki satır (kalem tablosu değil). */
 export function findSummaryTableContext(start: Element | null, xslt: string): SummaryTableContext | null {
     const cell = start?.closest?.<HTMLTableCellElement>('td[data-xsrc], th[data-xsrc]') ?? null;
@@ -39,6 +66,8 @@ export function findSummaryTableContext(start: Element | null, xslt: string): Su
         ?? null;
     const table = rowEl?.closest('table') ?? start?.closest?.('table') ?? null;
     if (!rowEl || !table || tableHasLineRows(table, xslt)) return null;
+    // Yan yana kartlar özet değil — satır sürüklemesi SATICI+SAYIN’i birlikte bozar.
+    if (isSideBySideCardTable(table)) return null;
 
     const rowOrd = ordinalOf(rowEl);
     const rowTag = rowOrd === null ? null : findLiteralTagByOrdinal(xslt, rowOrd);

@@ -561,6 +561,13 @@ const editor: typeof tr = {
         selectGroup: 'सभी चुनें ({{count}})',
         groupTooFew: 'संरेखित करने के लिए कम से कम 2 पोर्टेबल फ़ील्ड चाहिए।',
     },
+    cards: {
+        title: 'Card block (SELLER / BUYER)',
+        note: 'Side-by-side card cells are not made absolute one-by-one (layout breaks). The whole card table moves together.',
+        move: 'Move card block',
+        moveHint: 'SELLER and BUYER move together; click the target',
+        dragHint: 'Or drag the selected card in the preview — SELLER and BUYER slide together.',
+    },
     rows: {
         title: 'Subtotal / summary row',
         note: 'You can add, duplicate, delete, or reorder summary rows outside the line-item table. When adding a row, choose which fields appear and in what order.',
