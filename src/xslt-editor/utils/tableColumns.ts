@@ -412,7 +412,11 @@ export function setElementHiddenInXslt(xslt: string, tag: SourceTag, hidden: boo
     if (!open.startsWith('<') || open.startsWith('</')) return xslt;
     return rewriteOpenTag(xslt, tag, (t) => {
         if (hidden) {
-            const styled = setTagStyleProperty(t, wholeTag(t), 'display', 'none!important');
+            // display:none + ölçüleri temizle — absolute donmuş kutu yer/outline bırakmasın.
+            let styled = setTagStyleProperty(t, wholeTag(t), 'display', 'none!important');
+            for (const prop of ['width', 'height', 'min-width', 'min-height'] as const) {
+                styled = setTagStyleProperty(styled, wholeTag(styled), prop, '');
+            }
             return attrValue(styled, HIDDEN_ATTR) === null
                 ? setTagAttribute(styled, wholeTag(styled), HIDDEN_ATTR, 'oge')
                 : styled;

@@ -4434,14 +4434,17 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
             const style = doc.createElement('style');
             style.id = '__xslt-preview-layout';
             style.textContent = 'body{margin-left:auto !important;margin-right:auto !important;}'
+                + '[data-edesign-hidden]{display:none !important;width:0 !important;height:0 !important;min-width:0 !important;min-height:0 !important;margin:0 !important;padding:0 !important;border:none !important;outline:none !important;overflow:hidden !important;}'
                 + '[data-xslt-selected]{outline:2px solid #f59e0b !important;outline-offset:2px;}'
                 + '[data-xslt-multi]{outline:2px solid #6366f1 !important;outline-offset:2px;}'
                 + '[data-xslt-selected][data-xslt-multi]{outline:2px solid #f59e0b !important;outline-offset:2px;}'
                 + '[data-xslt-obj],img[data-xslt-selected],[data-xslt-movable]{cursor:move !important;}[data-xslt-obj]:hover{outline:2px dashed #6366f1;outline-offset:2px;}'
+                + '[data-edesign-hidden]:hover,[data-edesign-hidden][data-xslt-selected],[data-edesign-hidden][data-xslt-multi]{outline:none !important;}'
                 + '[data-xslt-dragging]{opacity:0.85;outline:2px solid #10b981 !important;}'
                 + '[data-xslt-drop=inside]{outline:2px dashed #10b981 !important;outline-offset:-2px;background-color:rgba(16,185,129,0.08) !important;}'
                 + '[data-xslt-drop=after]{box-shadow:0 3px 0 0 #10b981 !important;}'
-                + '[data-empty-label]{display:inline-block;min-width:40px;min-height:12px;padding:0 4px;outline:1px dashed #a78bfa;outline-offset:1px;background-color:rgba(167,139,250,0.10);vertical-align:middle;}'
+                /* Boş alan rozeti: donmuş width/height ile büyük kutu bırakmasın (üst üste binme). */
+                + '[data-empty-label]{display:inline-block;width:auto !important;height:auto !important;max-width:14em;min-width:40px;min-height:12px;padding:0 4px;outline:1px dashed #a78bfa;outline-offset:1px;background-color:rgba(167,139,250,0.10);vertical-align:middle;overflow:hidden;}'
                 + '[data-empty-label]::before{content:attr(data-empty-label);font:italic 9px/12px system-ui,sans-serif;color:#7c3aed;letter-spacing:0;text-transform:none;}'
                 + 'html[data-xslt-placing] *{cursor:crosshair !important;}'
                 + '#__xslt-design-bands,#__xslt-a4-guide{user-select:none;-webkit-user-select:none;}'
@@ -4757,10 +4760,23 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
             }
             refreshBandOverlay();
             // Örnek XML'de değeri olmayan alan objesi önizlemede kesikli kutuyla gösterilir (yalnız editörde).
+            // Gizli alanlara uygulanmaz; absolute/donmuş ölçü boşken büyük kutu bırakmasın diye küçültülür.
             doc.querySelectorAll<HTMLElement>('[data-obj-kind="field"]').forEach(n => {
+                n.removeAttribute('data-empty-label');
+                if (n.hasAttribute('data-edesign-hidden') || n.closest('[data-edesign-hidden]')) return;
+                const view = doc.defaultView;
+                const cs = view?.getComputedStyle(n);
+                if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) return;
                 if ((n.textContent ?? '').trim() || n.querySelector('img')) return;
                 const key = n.getAttribute('data-field') ?? '';
                 n.setAttribute('data-empty-label', catalogRef.current.find(f => f.key === key)?.label ?? key.split('/').pop() ?? '');
+                // Donmuş px ölçü + boş rozet = sayfada kaymış büyük kare; yalnız önizlemede küçült.
+                if (n.style.position === 'absolute' || n.style.position === 'fixed' || n.getAttribute('data-xslt-size-frozen') === '1') {
+                    n.style.width = 'auto';
+                    n.style.height = 'auto';
+                    n.style.minWidth = '';
+                    n.style.minHeight = '';
+                }
             });
             if (placingRef.current) doc.documentElement.setAttribute('data-xslt-placing', '');
             // Yeniden render sonrası seçili öğeyi yeni dokümanda tekrar bul
@@ -7251,7 +7267,8 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
                                         // Satır ekle ile konan alan objeleri örnek XML'de yoksa BIND basılmaz;
                                         // data-field üzerinden yine de VERİ ALANI listesinde göster.
                                         const fieldObjs = Array.from(el.querySelectorAll<HTMLElement>('[data-obj-kind="field"][data-field]'))
-                                            .filter((n) => n !== el || !isField);
+                                            .filter((n) => n !== el || !isField)
+                                            .filter((n) => !n.hasAttribute('data-edesign-hidden') && !n.closest('[data-edesign-hidden]'));
                                         const listedKeys = new Set(fieldObjs.map((n) => n.getAttribute('data-field') || ''));
                                         // Binding zaten listelenen alanla aynıysa tekrar etme (xpath ucu ≈ key)
                                         const bindOnly = inner.filter((i) => {
@@ -7746,6 +7763,14 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
                                                 const next = setElementHiddenInXslt(xsltContentRef.current, target, hide);
                                                 if (next === xsltContentRef.current) {
                                                     el.style.display = hide ? 'none' : '';
+                                                    if (hide) {
+                                                        el.setAttribute('data-edesign-hidden', 'oge');
+                                                        el.removeAttribute('data-empty-label');
+                                                        el.style.width = '';
+                                                        el.style.height = '';
+                                                    } else {
+                                                        el.removeAttribute('data-edesign-hidden');
+                                                    }
                                                     closeSelection();
                                                     return;
                                                 }
