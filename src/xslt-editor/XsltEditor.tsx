@@ -4523,7 +4523,9 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
     }, []);
 
     const bandLabels = useCallback((): Record<DesignBandId, string> => ({
+        pageHeader: i18n.t('editor.bands.pageHeader'),
         master: i18n.t('editor.bands.master'),
+        columnHeader: i18n.t('editor.bands.columnHeader'),
         detail: i18n.t('editor.bands.detail'),
         footer: i18n.t('editor.bands.footer'),
     }), []);

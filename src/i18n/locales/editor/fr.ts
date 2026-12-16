@@ -179,6 +179,8 @@ const editor: typeof tr = {
         add: 'Ajouter au modèle',
     },
     bands: {
+        pageHeader: 'Page Header',
+        columnHeader: 'Column Header',
         master: 'Zone haute',
         detail: 'Zone milieu',
         footer: 'Zone basse',

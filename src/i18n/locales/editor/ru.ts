@@ -179,6 +179,8 @@ const editor: typeof tr = {
         add: 'Добавить в макет',
     },
     bands: {
+        pageHeader: 'Page Header',
+        columnHeader: 'Column Header',
         master: 'Верхняя зона',
         detail: 'Средняя зона',
         footer: 'Нижняя зона',

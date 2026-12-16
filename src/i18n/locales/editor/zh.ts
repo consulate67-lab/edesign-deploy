@@ -179,6 +179,8 @@ const editor: typeof tr = {
         add: '添加到设计',
     },
     bands: {
+        pageHeader: 'Page Header',
+        columnHeader: 'Column Header',
         master: '上区',
         detail: '中区',
         footer: '下区',

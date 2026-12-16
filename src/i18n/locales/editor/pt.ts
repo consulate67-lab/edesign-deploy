@@ -179,6 +179,8 @@ const editor: typeof tr = {
         add: 'Adicionar ao design',
     },
     bands: {
+        pageHeader: 'Page Header',
+        columnHeader: 'Column Header',
         master: 'Área superior',
         detail: 'Área média',
         footer: 'Área inferior',

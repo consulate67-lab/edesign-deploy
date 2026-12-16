@@ -179,6 +179,8 @@ const editor: typeof tr = {
         add: 'डिज़ाइन में जोड़ें',
     },
     bands: {
+        pageHeader: 'Page Header',
+        columnHeader: 'Column Header',
         master: 'ऊपरी क्षेत्र',
         detail: 'मध्य क्षेत्र',
         footer: 'निचला क्षेत्र',
