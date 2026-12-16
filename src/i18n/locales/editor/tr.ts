@@ -199,6 +199,8 @@ const editor = {
         fit: 'Sığdır',
         failed: 'Önizleme oluşturulamadı — XSLT/XML\'i kontrol edin',
         waiting: 'Önizleme bekleniyor...',
+        singleLine: 'Kalem: {{kept}} / {{total}} (tek satır + detay) · alt toplamlar XML’den',
+        singleLineHint: 'Önizlemede yalnız ilk kalem satırı ve detayı gösterilir; TaxTotal / LegalMonetaryTotal değişmez. İndirme ve onayda tüm satırlar kullanılır.',
     },
     panel: {
         title: 'Alan Özellikleri',

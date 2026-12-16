@@ -201,6 +201,8 @@ const editor: typeof tr = {
         fit: 'Вписать',
         failed: 'Не удалось сформировать предпросмотр — проверьте XSLT/XML',
         waiting: 'Ожидание предпросмотра...',
+        singleLine: 'Lines: {{kept}} / {{total}} (one row + detail) · totals from XML',
+        singleLineHint: 'Preview shows only the first line item and its detail; TaxTotal / LegalMonetaryTotal stay unchanged. Download and approve still use all lines.',
     },
     panel: {
         title: 'Свойства поля',

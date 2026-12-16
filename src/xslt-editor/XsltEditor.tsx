@@ -80,6 +80,7 @@ import {
     addEmptyRowAfter, duplicateRowAfter, removeSummaryRow, countSiblingRows,
     elevateCellTargetToRow, isValidRowDropTarget, addConfiguredRowAfter, moveSummaryRowBy, type SummaryCellSpec,
 } from './utils/tableRows';
+import { limitXmlLinesForPreview } from './utils/previewLineLimit';
 import { computeAlignDeltas, type AlignKind } from './utils/alignSelection';
 import { BG_FITS, readPageBackground, writePageBackground, imageFileToDataUrl, type PageBackground } from './utils/pageBackground';
 import { addTestWatermark, stripTestWatermark, stripLeadingBom } from './utils/testWatermark';
@@ -2033,6 +2034,8 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
     const [activeTab] = useState<'xslt' | 'xml'>('xslt');
     const [previewHtml, setPreviewHtml] = useState<string>('');
     const [previewError, setPreviewError] = useState<string | null>(null);
+    /** Önizlemede tek kalem gösterimi: XML’deki toplam / gösterilen. */
+    const [previewLineLimit, setPreviewLineLimit] = useState<{ total: number; kept: number } | null>(null);
     // Sprint 11 Aşama 2 (2026-10-03) — Zoom default 1.00 (önceki 0.60).
     // Selim'in test ekranında scaledHeight = scrollHeight × 0.60 = 600px, container
     // ~640px → sığıyor → scroll YOK → alt içerik kesik (HESAP BİLGİLERİMİZ,
@@ -2334,6 +2337,14 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
             let cleanXml = xmlContent;
             if (cleanXml.charCodeAt(0) === 0xFEFF) cleanXml = cleanXml.slice(1);
 
+            // Tasarım önizlemesi: çok kalemli XML’de tek satır + satır detayı;
+            // TaxTotal / LegalMonetaryTotal aynen kalır → alt toplam bozulmaz.
+            const limited = limitXmlLinesForPreview(cleanXml, 1);
+            cleanXml = limited.xml;
+            setPreviewLineLimit(limited.total > limited.kept
+                ? { total: limited.total, kept: limited.kept }
+                : null);
+
             // Sprint 11 Aşama 6 + 8 — koordinatlı annotated render + comment-marker
             // tracking. renderAndAnnotateXslt instrumented XSLT kullanır, her
             // <xsl:comment>BIND_X</xsl:comment> marker'ı sonrasındaki dolu text
@@ -2360,6 +2371,7 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
         } catch (err) {
             setPreviewError((err as Error).message || i18n.t('editor.preview.unknownError'));
             setPreviewHtml('');
+            setPreviewLineLimit(null);
             setRenderDurationMs(performance.now() - start);
             setRenderedBindingIndexes(new Set()); // hata → renklendirme YOK
         } finally {
@@ -6182,6 +6194,32 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
                     >
                         <Eye size={13} color="#059669" />
                         <span style={{ color: '#059669' }}>{t('editor.preview.title')}</span>
+                        {previewLineLimit && (
+                            <span
+                                title={t('editor.preview.singleLineHint')}
+                                style={{
+                                    marginLeft: '8px',
+                                    padding: '2px 8px',
+                                    borderRadius: '4px',
+                                    background: 'rgba(124, 58, 237, 0.12)',
+                                    border: '1px solid rgba(124, 58, 237, 0.35)',
+                                    color: '#6d28d9',
+                                    fontSize: '10px',
+                                    fontWeight: 700,
+                                    textTransform: 'none',
+                                    letterSpacing: 0,
+                                    maxWidth: '420px',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                    whiteSpace: 'nowrap',
+                                }}
+                            >
+                                {t('editor.preview.singleLine', {
+                                    kept: previewLineLimit.kept,
+                                    total: previewLineLimit.total,
+                                })}
+                            </span>
+                        )}
                         <div style={{ flex: 1 }} />
                         {isRendering ? (
                             <span style={{ color: '#d97706', display: 'flex', alignItems: 'center', gap: '4px' }}>

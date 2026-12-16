@@ -201,6 +201,8 @@ const editor: typeof tr = {
         fit: '适应',
         failed: '无法渲染预览 — 请检查 XSLT/XML',
         waiting: '等待预览...',
+        singleLine: 'Lines: {{kept}} / {{total}} (one row + detail) · totals from XML',
+        singleLineHint: 'Preview shows only the first line item and its detail; TaxTotal / LegalMonetaryTotal stay unchanged. Download and approve still use all lines.',
     },
     panel: {
         title: '字段属性',

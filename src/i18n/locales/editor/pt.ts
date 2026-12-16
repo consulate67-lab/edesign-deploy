@@ -201,6 +201,8 @@ const editor: typeof tr = {
         fit: 'Ajustar',
         failed: 'Não foi possível renderizar a visualização — verifique o XSLT/XML',
         waiting: 'Aguardando a visualização...',
+        singleLine: 'Lines: {{kept}} / {{total}} (one row + detail) · totals from XML',
+        singleLineHint: 'Preview shows only the first line item and its detail; TaxTotal / LegalMonetaryTotal stay unchanged. Download and approve still use all lines.',
     },
     panel: {
         title: 'Propriedades do campo',

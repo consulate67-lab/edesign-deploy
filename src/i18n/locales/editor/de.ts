@@ -201,6 +201,8 @@ const editor: typeof tr = {
         fit: 'Anpassen',
         failed: 'Vorschau konnte nicht erstellt werden — XSLT/XML prüfen',
         waiting: 'Warte auf Vorschau...',
+        singleLine: 'Lines: {{kept}} / {{total}} (one row + detail) · totals from XML',
+        singleLineHint: 'Preview shows only the first line item and its detail; TaxTotal / LegalMonetaryTotal stay unchanged. Download and approve still use all lines.',
     },
     panel: {
         title: 'Feldeigenschaften',

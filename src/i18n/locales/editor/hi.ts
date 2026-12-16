@@ -201,6 +201,8 @@ const editor: typeof tr = {
         fit: 'फ़िट करें',
         failed: 'प्रीव्यू रेंडर नहीं हो सका — XSLT/XML जाँचें',
         waiting: 'प्रीव्यू की प्रतीक्षा हो रही है...',
+        singleLine: 'Lines: {{kept}} / {{total}} (one row + detail) · totals from XML',
+        singleLineHint: 'Preview shows only the first line item and its detail; TaxTotal / LegalMonetaryTotal stay unchanged. Download and approve still use all lines.',
     },
     panel: {
         title: 'फ़ील्ड के गुण',
