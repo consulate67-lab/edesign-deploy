@@ -563,11 +563,12 @@ const editor: typeof tr = {
     },
     cards: {
         title: 'Card block (SELLER / BUYER)',
-        note: 'Drag SATICI or SAYIN: the block moves together and the line-item table stays put. No need to make cells absolute.',
+        note: 'Drag only writes left/top; the XSLT/HTML skeleton is not moved. SELLER/BUYER shift together; the line-item table stays put.',
         move: 'Select card block',
         moveHint: 'Selects the whole card table; then drag in the preview',
-        dragHint: 'Drag the SATICI/SAYIN area in the preview — they move together; the item table stays.',
+        dragHint: 'Drag to update coordinates without tearing table rows/cells out of the document.',
     },
+
 
 
     rows: {

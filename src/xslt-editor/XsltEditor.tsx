@@ -1281,15 +1281,27 @@ function flowLockedInTable(node: HTMLElement, doc?: Document): boolean {
 }
 
 /**
- * Öğeyi bulunduğu yerde mutlak konuma sabitler (zıplamadan).
- * Tablo hücresindeyse konuma hücreye göre (hücre position:relative) — sayfaya
- * göre absolute satır kaymasına yol açmaz; tasarımda serbest taşıma kalır.
- * Aksi halde sayfa kutusuna / body'ye göredir.
+ * Öğeyi bulunduğu yerde mutlak konuma sabitler (görsel zıplama yok).
+ *
+ * pdfme / FastReport kuralı: sürükleme yalnız koordinat yazar; DOM ağacını
+ * (XSLT iskeletini) taşımaz. Tablo/tr/td asla absolute yapılmaz — aksi halde
+ * SATICI/SAYIN ve kalem satırları bozulur. Yalnız body'ye yanlış düşmüş serbest
+ * objeler (data-xslt-obj) sayfa kutusuna alınabilir.
  */
 function pinAbsolute(el: HTMLElement): { left: number; top: number } {
     const doc = el.ownerDocument;
     const body = doc.body;
     const before = el.getBoundingClientRect();
+    const readXY = () => {
+        const cs = doc.defaultView?.getComputedStyle(el);
+        return {
+            left: parseLength(el.style.left || '').px || parseFloat(cs?.left || '') || 0,
+            top: parseLength(el.style.top || '').px || parseFloat(cs?.top || '') || 0,
+        };
+    };
+    // Tablo iskeleti: absolute yok — mevcut left/top (relative) kalsın.
+    if (isTableStructureEl(el)) return readXY();
+
     freezeRenderedSize(el);
 
     const cell = el.closest('td, th') as HTMLElement | null;
@@ -1307,14 +1319,31 @@ function pinAbsolute(el: HTMLElement): { left: number; top: number } {
         return { left, top };
     }
 
+    // Tablo içindeki (hücre dışı) öğeyi sayfaya taşıma — XSLT hiyerarşisi bozulmasın.
+    if (el.closest('table')) {
+        el.style.position = 'absolute';
+        el.style.left = '0px';
+        el.style.top = '0px';
+        const origin = el.getBoundingClientRect();
+        const scale = clientScale(el);
+        const left = (before.left - origin.left) / scale;
+        const top = (before.top - origin.top) / scale;
+        el.style.left = `${left}px`;
+        el.style.top = `${top}px`;
+        return { left, top };
+    }
+
     if (body && doc.defaultView?.getComputedStyle(body).position === 'static') body.style.position = 'relative';
     const page = pageRootOf(doc);
     if (page && page !== el && !el.contains(page)) {
+        // Yalnız body'nin doğrudan çocuğu olan serbest eklenmiş objeler.
         if (outsidePage(el, page)) {
             page.appendChild(el);
             el.setAttribute('data-xslt-pin-into', page.getAttribute('data-xsrc') ?? '');
         }
-        if (page.contains(el) && doc.defaultView?.getComputedStyle(page).position === 'static') page.style.position = 'relative';
+        if (page.contains(el) && doc.defaultView?.getComputedStyle(page).position === 'static') {
+            page.style.position = 'relative';
+        }
     }
     el.style.position = 'absolute';
     el.style.left = '0px';
@@ -1343,15 +1372,25 @@ const PositionEditor: React.FC<{
         setText({ x: String(pxToUnit(p.x, u)), y: String(pxToUnit(p.y, u)) });
     };
     const changeMode = (next: PositionMode) => {
-        setMode(next);
-        if (next === 'static') {
+        // Tablo/kart iskeleti "Sayfada sabit konum" olamaz — relative kaydır.
+        let modeNext = next;
+        if (modeNext === 'absolute' && isTableStructureEl(el)) modeNext = 'relative';
+        setMode(modeNext);
+        if (modeNext === 'static') {
             show({ x: 0, y: 0 }, unit);
             onCommit('static', '', '');
             return;
         }
-        const p = next === 'absolute' ? (() => { const r = pinAbsolute(el); return { x: r.left, y: r.top }; })() : { x: 0, y: 0 };
+        const p = modeNext === 'absolute'
+            ? (() => { const r = pinAbsolute(el); return { x: r.left, y: r.top }; })()
+            : { x: parseLength(el.style.left || '').px || 0, y: parseLength(el.style.top || '').px || 0 };
+        if (modeNext === 'relative') {
+            el.style.position = 'relative';
+            if (!el.style.left) el.style.left = '0px';
+            if (!el.style.top) el.style.top = '0px';
+        }
         show(p, unit);
-        onCommit(next, formatLength(p.x, unit), formatLength(p.y, unit));
+        onCommit(modeNext, formatLength(p.x, unit), formatLength(p.y, unit));
     };
     const inCell = inTableCellFlow(el);
     const changeUnit = (next: PositionUnit) => {
@@ -4870,13 +4909,13 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
             if (Number.isNaN(ordinal)) return false;
             if (!placementOfElement(xsltContentRef.current, ordinal).movable) return false;
             const same = Array.from(ctx.table.ownerDocument.querySelectorAll(`[data-xsrc="${ordinal}"]`));
-            const mode = readPositionMode(ctx.table) === 'absolute' ? 'absolute' : 'relative';
+            // Kart tablosu her zaman relative kaydırılır (absolute/DOM taşıma yok).
             ev.preventDefault();
             drag = {
                 el: ctx.table,
                 locator: { kind: 'el', ordinal, nth: Math.max(0, same.indexOf(ctx.table)) },
                 sx: ev.clientX, sy: ev.clientY, started: false,
-                mode, unit: 'px', left: 0, top: 0, scale: 1,
+                mode: 'relative', unit: 'px', left: 0, top: 0, scale: 1,
                 cardTable: true, lastX: ev.clientX, lastY: ev.clientY,
             };
             return true;
@@ -5133,19 +5172,12 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
                 drag.unit = parseLength(el.style.left || el.style.top || '').unit;
                 drag.mode = readPositionMode(el);
                 if (drag.cardTable) {
-                    // Absolute’e alma: akıştan çıkınca SATICI altındaki kalem tablosu
-                    // yukarı zıplıyor (“kaydırır kaydırmaz hepsi hareket ediyor”).
-                    if (drag.mode === 'absolute') {
-                        const pinned = pinAbsolute(el);
-                        drag.left = pinned.left;
-                        drag.top = pinned.top;
-                    } else {
-                        el.style.position = 'relative';
-                        const cs = doc.defaultView?.getComputedStyle(el);
-                        drag.left = parseLength(el.style.left || '').px || parseFloat(cs?.left || '') || 0;
-                        drag.top = parseLength(el.style.top || '').px || parseFloat(cs?.top || '') || 0;
-                        drag.mode = 'relative';
-                    }
+                    // pdfme tarzı: yalnız left/top; tabloyu absolute/DOM taşıma yok.
+                    el.style.position = 'relative';
+                    drag.mode = 'relative';
+                    const cs = doc.defaultView?.getComputedStyle(el);
+                    drag.left = parseLength(el.style.left || '').px || parseFloat(cs?.left || '') || 0;
+                    drag.top = parseLength(el.style.top || '').px || parseFloat(cs?.top || '') || 0;
                     drag.scale = clientScale(el);
                     el.setAttribute('data-xslt-dragging', '');
                     e.preventDefault();
@@ -5162,17 +5194,11 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
                             drag.el = cardCtx.table;
                             drag.locator = { kind: 'el', ordinal, nth: Math.max(0, same.indexOf(cardCtx.table)) };
                             drag.cardTable = true;
-                            drag.mode = readPositionMode(cardCtx.table) === 'absolute' ? 'absolute' : 'relative';
-                            if (drag.mode === 'absolute') {
-                                const pinned = pinAbsolute(cardCtx.table);
-                                drag.left = pinned.left;
-                                drag.top = pinned.top;
-                            } else {
-                                cardCtx.table.style.position = 'relative';
-                                const cs = doc.defaultView?.getComputedStyle(cardCtx.table);
-                                drag.left = parseLength(cardCtx.table.style.left || '').px || parseFloat(cs?.left || '') || 0;
-                                drag.top = parseLength(cardCtx.table.style.top || '').px || parseFloat(cs?.top || '') || 0;
-                            }
+                            drag.mode = 'relative';
+                            cardCtx.table.style.position = 'relative';
+                            const cs = doc.defaultView?.getComputedStyle(cardCtx.table);
+                            drag.left = parseLength(cardCtx.table.style.left || '').px || parseFloat(cs?.left || '') || 0;
+                            drag.top = parseLength(cardCtx.table.style.top || '').px || parseFloat(cs?.top || '') || 0;
                             drag.scale = clientScale(cardCtx.table);
                             cardCtx.table.setAttribute('data-xslt-dragging', '');
                             e.preventDefault();

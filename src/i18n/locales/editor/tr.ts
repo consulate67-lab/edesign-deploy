@@ -561,10 +561,10 @@ const editor = {
     },
     cards: {
         title: 'Kart bloğu (SATICI / SAYIN)',
-        note: 'SATICI veya SAYIN’i sürükleyin: blok birlikte kayar, alttaki kalem tablosu yerinde kalır. Hücreleri absolute yapmaya gerek yok.',
+        note: 'Sürükleme yalnız kaydırma (left/top) yazar; XSLT/HTML iskeleti taşınmaz. SATICI/SAYIN birlikte kayar, kalem tablosu yerinde kalır.',
         move: 'Kart bloğunu seç',
         moveHint: 'Tüm kart tablosunu seçer; ardından önizlemede sürükleyin',
-        dragHint: 'Önizlemede SATICI/SAYIN alanını sürükleyin — birlikte kayar, kalem tablosu durur.',
+        dragHint: 'Sürükleyin: koordinat güncellenir, tablo satırları/hücreleri yerinden kopmaz.',
     },
     rows: {
         title: 'Alt toplam / özet satırı',
