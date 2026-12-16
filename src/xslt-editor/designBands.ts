@@ -1,28 +1,25 @@
 /**
- * Tasarım-zamanı sayfa bantları — FastReport benzeri model.
+ * FastReport benzeri sayfa b�l�mleri ? Master / Detail / Sayfa sonu.
  *
- * Bant çizgileri / isimleri YALNIZ editör yardımcısıdır; XSLT’ye yazılmaz.
- * Sınır oranları (masterEnd / detailEnd) tasarım kimliğine göre localStorage’da
- * tutulur.
- *
- * Bant sınırı sürüklenince fatura objeleri kaydırılmaz (eski davranış
- * kayma üretiyordu). Orta alan (detail) yüksekliği kalem satır yüksekliğine
- * bağlanır — FastReport detail band modeli.
+ * Edit�r �nizlemesinde yumu?ak alan boyamas? + sol etiket.
+ * S�r�klenebilir k?lavuz �izgisi YOK; nesneler serbest d�zenlenir,
+ * alanlara kilitlenmez. XSLT?ye yaz?lmaz.
  */
 
 export type DesignBandId = 'master' | 'detail' | 'footer';
 
-/** Sistemsel bant sınırları (sayfa yüksekliği oranı, 0–1). */
+/** Sistemsel bant s?n?rlar? (sayfa y�ksekli?i oran?, 0?1). */
 export type DesignBandLayout = {
     version: 1;
     masterEnd: number;
     detailEnd: number;
 };
 
+/** FastReport tarz?: �st blok � kalem alan? � sayfa sonu */
 export const DEFAULT_BAND_LAYOUT: DesignBandLayout = {
     version: 1,
-    masterEnd: 0.38,
-    detailEnd: 0.72,
+    masterEnd: 0.36,
+    detailEnd: 0.78,
 };
 
 const MIN_BAND = 0.08;
@@ -77,19 +74,11 @@ export type BandShiftSnapshot = {
     clientTop: number;
 };
 
-export type BandOverlayHandlers = {
-    getLayout: () => DesignBandLayout;
-    setLayoutLive: (layout: DesignBandLayout) => void;
-    /** Yalnız bant oranını kaydet — obje kaydırma yok. */
-    onDragEnd: (layout: DesignBandLayout) => void;
-};
-
 const SKIP_TAGS = new Set([
     'script', 'style', 'link', 'meta', 'br', 'hr', 'col', 'colgroup',
     'head', 'title', 'noscript', 'html', 'body',
 ]);
 
-/** Tablo içi — bunlara asla tek tek kaydırma uygulanmaz. */
 const TABLE_PARTS = new Set(['tr', 'td', 'th', 'thead', 'tbody', 'tfoot']);
 
 const isPageSizedWrapper = (el: HTMLElement, page: HTMLElement) => {
@@ -102,10 +91,6 @@ const isPageSizedWrapper = (el: HTMLElement, page: HTMLElement) => {
         && er.top <= pr.top + 12;
 };
 
-/**
- * Önceki hatalı sürümlerin tr/td üzerine yazdığı translateY’yi temizler
- * (önizleme DOM’u; XSLT ayrı temizlenir).
- */
 export function stripBrokenBandTransforms(root: ParentNode): number {
     let n = 0;
     root.querySelectorAll<HTMLElement>('tr, td, th, thead, tbody, tfoot, table, div, span, p, img').forEach((el) => {
@@ -118,7 +103,6 @@ export function stripBrokenBandTransforms(root: ParentNode): number {
     return n;
 }
 
-/** XSLT kaynağından band-kaydırma translateY stillerini siler. */
 export function stripBandTranslateYFromXslt(xslt: string): string {
     return xslt.replace(/\bstyle\s*=\s*("([^"]*)"|'([^']*)')/gi, (full, _q, dq, sq) => {
         const style = dq ?? sq ?? '';
@@ -137,10 +121,6 @@ export function stripBandTranslateYFromXslt(xslt: string): string {
     });
 }
 
-/**
- * Çizginin altındaki serbest (hücre dışı) absolute/fixed kökler.
- * Tablo parçaları ve hücre içi objeler hariç — kayıt sonrası kaymayı önler.
- */
 export function collectElementsBelowBand(root: HTMLElement, edgeClientY: number): HTMLElement[] {
     const view = root.ownerDocument.defaultView;
     const found: HTMLElement[] = [];
@@ -151,7 +131,6 @@ export function collectElementsBelowBand(root: HTMLElement, edgeClientY: number)
         if (el === root || isPageSizedWrapper(el, root)) return;
         const tag = el.tagName.toLowerCase();
         if (SKIP_TAGS.has(tag) || TABLE_PARTS.has(tag)) return;
-        // Hücre içi absolute → bant kaydırmaz (hücreye yeniden sabitleme üst üste biner)
         if (el.closest('td, th')) return;
         const r = el.getBoundingClientRect();
         if (r.width < 1 || r.height < 1) return;
@@ -176,7 +155,6 @@ export function snapshotBandShiftTargets(root: HTMLElement, edgeClientY: number)
     const out: BandShiftSnapshot[] = [];
     for (const el of collectElementsBelowBand(root, edgeClientY)) {
         const r = el.getBoundingClientRect();
-        // Kalan hatalı translateY’yi yok say
         el.style.transform = (el.style.transform || '').replace(/translateY\s*\([^)]*\)\s*/gi, '').trim();
         if (!el.style.transform) el.style.removeProperty('transform');
         const top = parseFloat(el.style.top || '') || parseFloat(view?.getComputedStyle(el).top || '') || 0;
@@ -202,93 +180,28 @@ export function applyBandShiftDelta(
     }
 }
 
-type ActiveBandDrag = {
-    edge: 'masterEnd' | 'detailEnd';
-    pageTop: number;
-    pageH: number;
-    pointerId: number;
-    handle: HTMLElement;
+const BAND_COLORS: Record<DesignBandId, { bg: string; accent: string }> = {
+    master: { bg: 'rgba(14, 165, 233, 0.04)', accent: '#0284c7' },
+    detail: { bg: 'rgba(16, 185, 129, 0.045)', accent: '#059669' },
+    footer: { bg: 'rgba(245, 158, 11, 0.05)', accent: '#d97706' },
 };
 
-let activeDrag: ActiveBandDrag | null = null;
-let boundHandlers: BandOverlayHandlers | null = null;
-
-const finishDrag = () => {
-    const d = activeDrag;
-    activeDrag = null;
-    if (!d || !boundHandlers) return;
-    boundHandlers.onDragEnd(boundHandlers.getLayout());
-};
-
-const onHandlePointerMove = (e: PointerEvent) => {
-    if (!activeDrag || !boundHandlers) return;
-    if (e.pointerId !== activeDrag.pointerId) return;
-    const raw = (e.clientY - activeDrag.pageTop) / activeDrag.pageH;
-    const cur = boundHandlers.getLayout();
-    const draft = clampBandLayout(
-        activeDrag.edge === 'masterEnd'
-            ? { version: 1, masterEnd: raw, detailEnd: cur.detailEnd }
-            : { version: 1, masterEnd: cur.masterEnd, detailEnd: raw },
-    );
-    const ratio = activeDrag.edge === 'masterEnd' ? draft.masterEnd : draft.detailEnd;
-    // Obje kaydırma yok — yalnız bant çizgisi / katmanları
-    boundHandlers.setLayoutLive(draft);
-    activeDrag.handle.style.top = `${(ratio * 100).toFixed(3)}%`;
-    const bandEl = activeDrag.handle.ownerDocument.getElementById(BAND_OVERLAY_ID);
-    if (bandEl) {
-        const layers = bandEl.querySelector('[data-band-layers]') as HTMLElement | null;
-        if (layers) {
-            const master = layers.querySelector('[data-band="master"]') as HTMLElement | null;
-            const detail = layers.querySelector('[data-band="detail"]') as HTMLElement | null;
-            const footer = layers.querySelector('[data-band="footer"]') as HTMLElement | null;
-            if (master) {
-                master.style.top = '0%';
-                master.style.height = `${(draft.masterEnd * 100).toFixed(3)}%`;
-            }
-            if (detail) {
-                detail.style.top = `${(draft.masterEnd * 100).toFixed(3)}%`;
-                detail.style.height = `${((draft.detailEnd - draft.masterEnd) * 100).toFixed(3)}%`;
-            }
-            if (footer) {
-                footer.style.top = `${(draft.detailEnd * 100).toFixed(3)}%`;
-                footer.style.height = `${((1 - draft.detailEnd) * 100).toFixed(3)}%`;
-            }
-        }
-        const other = bandEl.querySelector(
-            `[data-band-handle="${activeDrag.edge === 'masterEnd' ? 'detailEnd' : 'masterEnd'}"]`,
-        ) as HTMLElement | null;
-        if (other) {
-            const otherRatio = activeDrag.edge === 'masterEnd' ? draft.detailEnd : draft.masterEnd;
-            other.style.top = `${(otherRatio * 100).toFixed(3)}%`;
-        }
-    }
-    e.preventDefault();
-};
-
-const onHandlePointerUp = (e: PointerEvent) => {
-    if (!activeDrag || e.pointerId !== activeDrag.pointerId) return;
-    try { activeDrag.handle.releasePointerCapture(e.pointerId); } catch { /* */ }
-    activeDrag.handle.removeEventListener('pointermove', onHandlePointerMove);
-    activeDrag.handle.removeEventListener('pointerup', onHandlePointerUp);
-    activeDrag.handle.removeEventListener('pointercancel', onHandlePointerUp);
-    finishDrag();
-};
-
+/**
+ * FastReport tarz? b�l�m katman?: yumu?ak boya + sol etiket.
+ * S�r�kleme tutamac? / mavi k?lavuz yok ? pointer-events:none.
+ */
 export function syncDesignBandOverlay(
     page: HTMLElement | null,
     layout: DesignBandLayout,
     labels: Record<DesignBandId, string>,
     visible: boolean,
-    handlers?: BandOverlayHandlers | null,
 ): void {
     const doc = page?.ownerDocument;
     let root = doc?.getElementById(BAND_OVERLAY_ID) as HTMLElement | null;
     if (!visible || !page || !doc) {
         root?.remove();
-        boundHandlers = null;
         return;
     }
-    if (handlers) boundHandlers = handlers;
 
     const pageCs = doc.defaultView?.getComputedStyle(page);
     if (pageCs && pageCs.position === 'static') page.style.position = 'relative';
@@ -312,136 +225,62 @@ export function syncDesignBandOverlay(
         'font-family:system-ui,sans-serif',
     ].join(';');
 
-    let bandLayer = root.querySelector('[data-band-layers]') as HTMLElement | null;
-    let handleLayer = root.querySelector('[data-band-handles]') as HTMLElement | null;
-    if (!bandLayer || !handleLayer) {
-        root.innerHTML = '';
-        bandLayer = doc.createElement('div');
-        bandLayer.setAttribute('data-band-layers', '');
-        bandLayer.style.cssText = 'position:absolute;inset:0;pointer-events:none;';
-        handleLayer = doc.createElement('div');
-        handleLayer.setAttribute('data-band-handles', '');
-        handleLayer.style.cssText = 'position:absolute;inset:0;pointer-events:none;';
-        root.appendChild(bandLayer);
-        root.appendChild(handleLayer);
+    root.innerHTML = '';
+    const bands: { id: DesignBandId; top: number; height: number }[] = [
+        { id: 'master', top: 0, height: masterEnd },
+        { id: 'detail', top: masterEnd, height: detailEnd - masterEnd },
+        { id: 'footer', top: detailEnd, height: 1 - detailEnd },
+    ];
+
+    for (const b of bands) {
+        const colors = BAND_COLORS[b.id];
+        const el = doc.createElement('div');
+        el.setAttribute('data-band', b.id);
+        el.style.cssText = [
+            'position:absolute',
+            `top:${(b.top * 100).toFixed(3)}%`,
+            `height:${(b.height * 100).toFixed(3)}%`,
+            'left:0',
+            'right:0',
+            `background:${colors.bg}`,
+            'box-sizing:border-box',
+            'pointer-events:none',
+            `border-top:1px solid ${colors.accent}33`,
+        ].join(';');
+
+        const rail = doc.createElement('div');
+        rail.style.cssText = [
+            'position:absolute',
+            'left:0',
+            'top:0',
+            'bottom:0',
+            'width:18px',
+            `background:${colors.accent}18`,
+            `border-right:2px solid ${colors.accent}55`,
+            'pointer-events:none',
+            'box-sizing:border-box',
+        ].join(';');
+        el.appendChild(rail);
+
+        const tag = doc.createElement('span');
+        tag.textContent = labels[b.id];
+        tag.style.cssText = [
+            'position:absolute',
+            'top:6px',
+            'left:22px',
+            'padding:2px 7px',
+            'border-radius:3px',
+            'font:700 10px/14px system-ui,sans-serif',
+            'letter-spacing:0.4px',
+            'text-transform:uppercase',
+            `color:${colors.accent}`,
+            'background:rgba(255,255,255,0.88)',
+            `border:1px solid ${colors.accent}44`,
+            'pointer-events:none',
+            'user-select:none',
+            'opacity:0.92',
+        ].join(';');
+        el.appendChild(tag);
+        root.appendChild(el);
     }
-
-    if (!activeDrag) {
-        bandLayer.innerHTML = '';
-        const bands: { id: DesignBandId; top: number; height: number; color: string }[] = [
-            { id: 'master', top: 0, height: masterEnd, color: 'rgba(14, 165, 233, 0.05)' },
-            { id: 'detail', top: masterEnd, height: detailEnd - masterEnd, color: 'rgba(16, 185, 129, 0.05)' },
-            { id: 'footer', top: detailEnd, height: 1 - detailEnd, color: 'rgba(245, 158, 11, 0.06)' },
-        ];
-        for (const b of bands) {
-            const el = doc.createElement('div');
-            el.setAttribute('data-band', b.id);
-            el.style.cssText = [
-                'position:absolute',
-                `top:${(b.top * 100).toFixed(3)}%`,
-                `height:${(b.height * 100).toFixed(3)}%`,
-                'left:0',
-                'right:0',
-                `background:${b.color}`,
-                'border-bottom:1px dashed rgba(100,116,139,0.4)',
-                'box-sizing:border-box',
-                'pointer-events:none',
-            ].join(';');
-            const tag = doc.createElement('span');
-            tag.textContent = labels[b.id];
-            tag.style.cssText = [
-                'position:absolute',
-                'top:4px',
-                'right:6px',
-                'padding:1px 6px',
-                'border-radius:3px',
-                'font:700 9px/14px system-ui,sans-serif',
-                'letter-spacing:0.3px',
-                'text-transform:uppercase',
-                'color:#64748b',
-                'background:rgba(255,255,255,0.75)',
-                'border:1px solid rgba(148,163,184,0.45)',
-                'pointer-events:none',
-                'user-select:none',
-                'opacity:0.85',
-            ].join(';');
-            el.appendChild(tag);
-            bandLayer.appendChild(el);
-        }
-    }
-
-    const ensureHandle = (edge: 'masterEnd' | 'detailEnd', ratio: number) => {
-        let handle = handleLayer!.querySelector(`[data-band-handle="${edge}"]`) as HTMLElement | null;
-        if (!handle) {
-            handle = doc.createElement('div');
-            handle.setAttribute('data-band-handle', edge);
-            handle.title = edge === 'masterEnd' ? labels.master : labels.detail;
-            handle.style.cssText = [
-                'position:absolute',
-                'left:0',
-                'right:0',
-                'height:18px',
-                'margin-top:-9px',
-                'cursor:row-resize',
-                'pointer-events:auto',
-                'touch-action:none',
-                'z-index:5',
-                'background:transparent',
-            ].join(';');
-            const line = doc.createElement('div');
-            line.style.cssText = [
-                'position:absolute',
-                'left:0',
-                'right:0',
-                'top:8px',
-                'height:2px',
-                'background:#0ea5e9',
-                'box-shadow:0 0 0 1px rgba(255,255,255,0.7)',
-                'pointer-events:none',
-            ].join(';');
-            const grip = doc.createElement('div');
-            grip.style.cssText = [
-                'position:absolute',
-                'left:50%',
-                'top:4px',
-                'transform:translateX(-50%)',
-                'width:48px',
-                'height:10px',
-                'border-radius:5px',
-                'background:#0ea5e9',
-                'box-shadow:0 1px 3px rgba(15,23,42,0.25)',
-                'pointer-events:none',
-            ].join(';');
-            handle.appendChild(line);
-            handle.appendChild(grip);
-            handleLayer!.appendChild(handle);
-
-            handle.addEventListener('pointerdown', (e: PointerEvent) => {
-                if (e.button !== 0 || !boundHandlers || activeDrag) return;
-                const pageEl = page;
-                const pr = pageEl.getBoundingClientRect();
-                if (pr.height <= 0) return;
-                e.preventDefault();
-                e.stopPropagation();
-                activeDrag = {
-                    edge,
-                    pageTop: pr.top,
-                    pageH: pr.height,
-                    pointerId: e.pointerId,
-                    handle: handle!,
-                };
-                try { handle!.setPointerCapture(e.pointerId); } catch { /* */ }
-                handle!.addEventListener('pointermove', onHandlePointerMove);
-                handle!.addEventListener('pointerup', onHandlePointerUp);
-                handle!.addEventListener('pointercancel', onHandlePointerUp);
-            });
-        }
-        if (!activeDrag || activeDrag.edge !== edge) {
-            handle.style.top = `${(ratio * 100).toFixed(3)}%`;
-        }
-        handle.title = edge === 'masterEnd' ? labels.master : labels.detail;
-    };
-
-    ensureHandle('masterEnd', masterEnd);
-    ensureHandle('detailEnd', detailEnd);
 }

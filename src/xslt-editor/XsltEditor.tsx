@@ -85,10 +85,6 @@ import {
     collapseExtraLineRowsInHtml,
     collapseExtraLineRowsInLiveDocument,
 } from './utils/previewLineLimit';
-import {
-    applyDetailBandLineRowHeight,
-    persistBandLineRowHeightsToXslt,
-} from './utils/bandLineHeight';
 import { computeAlignDeltas, type AlignKind } from './utils/alignSelection';
 import { BG_FITS, readPageBackground, writePageBackground, imageFileToDataUrl, type PageBackground } from './utils/pageBackground';
 import { addTestWatermark, stripTestWatermark, stripLeadingBom } from './utils/testWatermark';
@@ -105,7 +101,7 @@ import { docT, documentLanguage } from './docLanguage';
 import { buildCatalog } from './catalogI18n';
 import {
     DEFAULT_BAND_LAYOUT,
-    loadBandLayout, saveBandLayout, stripBandTranslateYFromXslt, stripBrokenBandTransforms,
+    stripBandTranslateYFromXslt, stripBrokenBandTransforms,
     syncDesignBandOverlay,
     type DesignBandId, type DesignBandLayout,
 } from './designBands';
@@ -2026,9 +2022,6 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
     onBack,
 }) => {
     const isShopify = channel === 'shopify';
-    const bandStorageId = customUpload
-        ? 'custom-upload'
-        : (initialDesignId ?? (galleryId != null ? `g-${galleryId}` : undefined));
     // Menüler arayüz dilinde (üstteki dil seçici); tasarıma eklenen objeler belge dilinde.
     const { t, locale } = useLocaleT();
     const docTitle = docName || t('editor.save.defaultName');
@@ -2810,21 +2803,10 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
     const [bandsVisible, setBandsVisible] = useState(true);
     const bandsVisibleRef = useRef(bandsVisible);
     bandsVisibleRef.current = bandsVisible;
-    const [bandLayout, setBandLayout] = useState<DesignBandLayout>(() => (
-        customUpload ? { ...DEFAULT_BAND_LAYOUT } : loadBandLayout(bandStorageId)
-    ));
+    // Sabit FastReport oranları — eski sürüklenen kılavuz kayıtları yok sayılır.
+    const [bandLayout] = useState<DesignBandLayout>(() => ({ ...DEFAULT_BAND_LAYOUT }));
     const bandLayoutRef = useRef(bandLayout);
     bandLayoutRef.current = bandLayout;
-    useEffect(() => {
-        if (customUpload) {
-            setBandLayout(loadBandLayout('custom-upload'));
-            return;
-        }
-        setBandLayout(loadBandLayout(design.id ?? bandStorageId));
-    }, [design.id, bandStorageId, customUpload]);
-    useEffect(() => {
-        saveBandLayout(bandLayout, customUpload ? 'custom-upload' : (design.id ?? bandStorageId));
-    }, [bandLayout, design.id, bandStorageId, customUpload]);
 
     /**
      * Monaco editor'a snippet yapıştır.
@@ -4619,50 +4601,22 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
         }
     }, [flushSourceEdits, resolveSourceTag, footerObjectIds]);
 
-    const commitBandShift = useCallback((layout: DesignBandLayout) => {
-        // Obje kaydırma yok; orta alan yüksekliği → kalem satır yüksekliği (XSLT’ye yazılır).
-        bandLayoutRef.current = layout;
-        saveBandLayout(layout, customUpload ? 'custom-upload' : (design.id ?? bandStorageId));
-        const doc = iframeRef.current?.contentDocument;
-        const page = doc ? (pageRootOf(doc) || doc.body) : null;
-        if (doc && page) {
-            applyDetailBandLineRowHeight(page, layout, xsltContentRef.current);
-            const next = persistBandLineRowHeightsToXslt(doc, xsltContentRef.current);
-            if (next !== xsltContentRef.current) {
-                xsltContentRef.current = next;
-                editKeyRef.current = `band-row-h:${Date.now()}`;
-                setXsltContent(next);
-            }
-        }
-        setBandLayout(layout);
-        setSaveMessage(i18n.t('editor.bands.rowHeightSynced'));
-    }, [design.id, bandStorageId, customUpload]);
-
     persistLiveLayoutToXsltRef.current = persistLiveLayoutToXslt;
 
     const refreshBandOverlay = useCallback(() => {
         const doc = iframeRef.current?.contentDocument;
         if (!doc?.body) return;
         const page = pageRootOf(doc) || doc.body;
-        // A4 rehberi her zaman (yazdırma sınırı tasarımda görünsün); bantlar ayrı aç/kapa.
+        // A4 rehberi her zaman; FastReport bölümleri (Master/Detail/Sayfa sonu) ayrı aç/kapa.
+        // Kılavuz çizgisi / sürükleme yok — yalnız yumuşak alan + etiket.
         syncA4PageGuide(page, true);
-        // Orta alan ↔ kalem satır yüksekliği (yükleme / bant değişimi).
-        applyDetailBandLineRowHeight(page, bandLayoutRef.current, xsltContentRef.current);
         syncDesignBandOverlay(
             page,
             bandLayoutRef.current,
             bandLabels(),
             bandsVisibleRef.current,
-            {
-                getLayout: () => bandLayoutRef.current,
-                setLayoutLive: (layout) => {
-                    bandLayoutRef.current = layout;
-                    applyDetailBandLineRowHeight(page, layout, xsltContentRef.current);
-                },
-                onDragEnd: commitBandShift,
-            },
         );
-    }, [bandLabels, commitBandShift]);
+    }, [bandLabels]);
 
     const fitZoomToContainer = useCallback(() => {
         // Genişliğe sığdır: fatura önizleme alanını yatayda doldurur, dikeyde
