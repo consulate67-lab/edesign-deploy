@@ -185,7 +185,7 @@ const editor = {
         catalogHint: 'İki mavi çizgi (orta alan) kalem satır yüksekliğini ayarlar; daraltınca satır kısalır. Fatura objeleri bantla kaymaz — taşımak için doğrudan sürükleyin. Kesikli kutu yazdırma sayfa sınırını gösterir.',
         shifted: 'Bant sınırı güncellendi; kalem satır yüksekliği orta alana göre ayarlandı.',
         noneBelow: 'Bant sınırı güncellendi. Fatura içeriği bantla kaydırılmaz.',
-        rowHeightSynced: 'Orta alan → kalem satır yüksekliği güncellendi.',
+        rowHeightSynced: 'Orta alan → kalem satır yüksekliği güncellendi (sınır içinde).',
         cleanedTransforms: 'Bozuk bant kaydırma (translateY) kalıntıları temizlendi; kolon hizası düzeltilmeli.',
     },
     preview: {

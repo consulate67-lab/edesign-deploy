@@ -1,6 +1,6 @@
 /**
  * FastReport benzeri: orta alan (detail band) yüksekliği → kalem satır yüksekliği.
- * İki mavi çizgi arası daralınca / genişleyince ürün satırı buna göre ayarlanır.
+ * Satır / tablo orta alanın alt çizgisini (ALT ALAN) aşmaz — taşma kırpılır.
  */
 import type { DesignBandLayout } from '../designBands';
 import { clampBandLayout } from '../designBands';
@@ -8,7 +8,6 @@ import { tableHasLineRows } from './tableRows';
 import { isInLineContext } from '../fieldCatalog';
 import { findLiteralTagByOrdinal, setTagStyleProperty } from './xsltStyleEdit';
 
-const MIN_ROW_PX = 16;
 const MAX_ROW_PX = 220;
 
 const cellText = (c: Element) => (c.textContent || '').replace(/\s+/g, ' ').trim();
@@ -37,6 +36,10 @@ const ordinalOf = (el: Element | null) => {
     if (!el) return null;
     const v = el.getAttribute('data-xsrc');
     return v === null ? null : Number(v);
+};
+
+const setImportant = (el: HTMLElement, prop: string, value: string) => {
+    el.style.setProperty(prop, value, 'important');
 };
 
 /** Kalem (ürün) tabloları: class=lines, for-each satırı veya ürün satırı sezgiseli. */
@@ -74,8 +77,48 @@ export type BandLineHeightResult = {
 };
 
 /**
- * Orta alan piksel yüksekliğinden kalem satır yüksekliğini hesaplayıp DOM’a yazar.
- * Başlık satırı orta alanın içindeyse düşülür (FastReport: detail = kayıt satırı).
+ * Hücre içeriğini sabit yükseklikli kırpıcıya sar (tr/td max-height tarayıcıda çoğu
+ * zaman yok sayılır; taşmayı ancak iç wrapper keser).
+ */
+const ensureCellClip = (cell: HTMLElement, rowH: number) => {
+    let clip = cell.querySelector(':scope > [data-edesign-band-clip]') as HTMLElement | null;
+    if (!clip) {
+        clip = cell.ownerDocument.createElement('div');
+        clip.setAttribute('data-edesign-band-clip', '1');
+        while (cell.firstChild) clip.appendChild(cell.firstChild);
+        cell.appendChild(clip);
+    }
+    setImportant(clip, 'box-sizing', 'border-box');
+    setImportant(clip, 'height', `${Math.max(0, rowH)}px`);
+    setImportant(clip, 'max-height', `${Math.max(0, rowH)}px`);
+    setImportant(clip, 'overflow', 'hidden');
+    setImportant(clip, 'line-height', '1.15');
+    setImportant(clip, 'display', 'block');
+    setImportant(clip, 'white-space', 'nowrap');
+    setImportant(clip, 'text-overflow', 'ellipsis');
+};
+
+const applyRowClamp = (tr: HTMLTableRowElement, rowH: number) => {
+    tr.setAttribute('data-edesign-band-row', '1');
+    setImportant(tr, 'box-sizing', 'border-box');
+    setImportant(tr, 'height', `${rowH}px`);
+    setImportant(tr, 'min-height', `${rowH}px`);
+    setImportant(tr, 'max-height', `${rowH}px`);
+    for (const cell of Array.from(tr.cells) as HTMLElement[]) {
+        setImportant(cell, 'box-sizing', 'border-box');
+        setImportant(cell, 'height', `${rowH}px`);
+        setImportant(cell, 'max-height', `${rowH}px`);
+        setImportant(cell, 'overflow', 'hidden');
+        setImportant(cell, 'padding-top', '2px');
+        setImportant(cell, 'padding-bottom', '2px');
+        setImportant(cell, 'vertical-align', 'middle');
+        ensureCellClip(cell, Math.max(10, rowH - 4));
+    }
+};
+
+/**
+ * Orta alanın alt sınırına sığacak kalem satır yüksekliği.
+ * Hesap: bandBottom − (tablo üstü / başlık sonrası) — tam detailPx değil.
  */
 export function applyDetailBandLineRowHeight(
     page: HTMLElement,
@@ -100,8 +143,11 @@ export function applyDetailBandLineRowHeight(
     for (const table of tables) {
         const trs = Array.from(table.rows) as HTMLTableRowElement[];
         const tableR = table.getBoundingClientRect();
-        // Orta alanla hiç kesişmeyen tabloları atla (özet tabloları vb.).
+        // Orta alanla hiç kesişmeyen tabloları atla.
         if (tableR.bottom < bandTop - 8 || tableR.top > bandBottom + 8) continue;
+
+        // Tablo orta alanın üstünden başlıyorsa, kullanılabilir üst = bandTop.
+        const tableTopClamped = Math.max(tableR.top, bandTop);
 
         let headerPx = 0;
         for (const tr of trs) {
@@ -111,11 +157,18 @@ export function applyDetailBandLineRowHeight(
             headerPx += Math.max(0, r.height);
         }
 
-        // Orta alana sığacak tek kalem satırı yüksekliği.
-        const rowH = Math.round(
-            Math.min(MAX_ROW_PX, Math.max(MIN_ROW_PX, detailPx - headerPx - 2)),
-        );
+        // Satıra kalan yer: orta alanın alt çizgisine kadar (taşma yok).
+        const available = bandBottom - tableTopClamped - headerPx - 2;
+        // Sınırın dışına asla çıkma: yer yoksa 0 (satır kırpılır / kaybolur).
+        const rowH = Math.round(Math.min(MAX_ROW_PX, Math.max(0, available)));
         lastRowH = rowH;
+
+        // Tablonun tamamı orta alanın altına taşmasın.
+        const maxTableH = Math.max(headerPx + rowH, bandBottom - tableTopClamped);
+        setImportant(table, 'box-sizing', 'border-box');
+        setImportant(table, 'max-height', `${Math.round(maxTableH)}px`);
+        setImportant(table, 'overflow', 'hidden');
+        table.setAttribute('data-edesign-band-clipped', '1');
 
         const targets = trs.filter((tr) => (
             isProductRow(tr)
@@ -123,7 +176,6 @@ export function applyDetailBandLineRowHeight(
             || tr.getAttribute('data-edesign-band-row') === '1'
         ));
 
-        // Hiç ürün satırı yoksa for-each şablon satırını (data-xsrc + line context) dene.
         const applyList = targets.length
             ? targets
             : trs.filter((tr) => {
@@ -135,21 +187,32 @@ export function applyDetailBandLineRowHeight(
             });
 
         for (const tr of applyList) {
-            tr.setAttribute('data-edesign-band-row', '1');
-            tr.style.boxSizing = 'border-box';
-            tr.style.height = `${rowH}px`;
-            tr.style.minHeight = `${rowH}px`;
-            tr.style.maxHeight = `${rowH}px`;
-            for (const cell of Array.from(tr.cells) as HTMLElement[]) {
-                cell.style.boxSizing = 'border-box';
-                cell.style.height = `${rowH}px`;
-                cell.style.maxHeight = `${rowH}px`;
-                cell.style.overflow = 'hidden';
-            }
+            applyRowClamp(tr, rowH);
             touchedRows++;
         }
 
-        table.setAttribute('data-edesign-band-row-h', String(rowH));
+        // Başlık + tek satır toplamı hâlâ bandı aşıyorsa satırı tekrar küçült.
+        if (applyList[0]) {
+            const headBottom = (() => {
+                let y = tableTopClamped;
+                for (const tr of trs) {
+                    if (!isHeaderRow(tr)) continue;
+                    const r = tr.getBoundingClientRect();
+                    if (r.bottom < bandTop - 4) continue;
+                    y = Math.max(y, r.bottom);
+                }
+                return y;
+            })();
+            const fit = Math.round(bandBottom - headBottom - 2);
+            if (fit < rowH) {
+                const fitted = Math.max(0, fit);
+                lastRowH = fitted;
+                for (const tr of applyList) applyRowClamp(tr, fitted);
+                setImportant(table, 'max-height', `${Math.max(0, Math.round(headBottom - tableTopClamped + fitted))}px`);
+            }
+        }
+
+        table.setAttribute('data-edesign-band-row-h', String(lastRowH));
     }
 
     return {
@@ -162,35 +225,56 @@ export function applyDetailBandLineRowHeight(
 
 /**
  * DOM’daki bant-ayarlı kalem satır yüksekliklerini XSLT for-each şablonuna yazar.
+ * (Kırpıcı div XSLT’ye yazılmaz; height/overflow hücreye yazılır.)
  */
 export function persistBandLineRowHeightsToXslt(doc: Document, xslt: string): string {
     let next = xslt;
     const seenOrd = new Set<number>();
 
-    const writeHeight = (el: HTMLElement, heightPx: string) => {
+    const writeStyles = (el: HTMLElement, heightPx: string) => {
         const ord = ordinalOf(el);
         if (ord === null || seenOrd.has(ord) || !Number.isInteger(ord)) return;
         let tag = findLiteralTagByOrdinal(next, ord);
         if (!tag) return;
-        // Kalem for-each içindeki tr / td.
         if (!isInLineContext(next, tag.start)) return;
         seenOrd.add(ord);
-        for (const prop of ['box-sizing', 'height', 'min-height', 'max-height'] as const) {
+        const styles: Array<[string, string]> = [
+            ['box-sizing', 'border-box'],
+            ['height', heightPx],
+            ['min-height', heightPx],
+            ['max-height', heightPx],
+            ['overflow', 'hidden'],
+        ];
+        for (const [prop, value] of styles) {
             tag = findLiteralTagByOrdinal(next, ord);
             if (!tag) return;
-            const value = prop === 'box-sizing' ? 'border-box' : heightPx;
             next = setTagStyleProperty(next, tag, prop, value);
         }
     };
 
     for (const tr of Array.from(doc.querySelectorAll<HTMLTableRowElement>('tr[data-edesign-band-row="1"]'))) {
-        const h = tr.style.height || tr.style.minHeight;
+        const h = tr.style.getPropertyValue('height') || tr.style.height || tr.style.minHeight;
         if (!h) continue;
-        writeHeight(tr, h);
+        writeStyles(tr, h);
         for (const cell of Array.from(tr.cells) as HTMLElement[]) {
             if (!cell.hasAttribute('data-xsrc')) continue;
-            writeHeight(cell, h);
+            writeStyles(cell, h);
         }
     }
+
+    // table.lines max-height (varsa)
+    for (const table of Array.from(doc.querySelectorAll<HTMLTableElement>('table[data-edesign-band-clipped="1"]'))) {
+        const mh = table.style.getPropertyValue('max-height') || table.style.maxHeight;
+        const ord = ordinalOf(table);
+        if (!mh || ord === null) continue;
+        let tag = findLiteralTagByOrdinal(next, ord);
+        if (!tag || tag.name.toLowerCase() !== 'table') continue;
+        next = setTagStyleProperty(next, tag, 'box-sizing', 'border-box');
+        tag = findLiteralTagByOrdinal(next, ord);
+        if (tag) next = setTagStyleProperty(next, tag, 'max-height', mh);
+        tag = findLiteralTagByOrdinal(next, ord);
+        if (tag) next = setTagStyleProperty(next, tag, 'overflow', 'hidden');
+    }
+
     return next;
 }
