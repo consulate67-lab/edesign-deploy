@@ -182,7 +182,7 @@ const editor = {
         footer: 'Sayfa sonu',
         toggle: 'Bölümler',
         toggleHint: 'FastReport tarzı Master / Detail / Sayfa sonu bölümlerini göster. Kılavuz çizgisi yok; nesneleri serbest sürükleyin. XSLT’ye yazılmaz.',
-        catalogHint: 'Sayfa Master · Detail · Sayfa sonu olarak bölünür (yalnız görsel). Alanları bölüme kilitlemeye gerek yok — nesneleri istediğiniz yere yerleştirin. Kesikli kutu A4 yazdırma sınırıdır.',
+        catalogHint: 'Detail bölümü kalem (satır) tablosuna hizalanır; üstü Master, altı Sayfa sonu (yalnız görsel). Alanları bölüme kilitlemeye gerek yok. Kesikli kutu A4 yazdırma sınırıdır.',
         shifted: 'Bölüm görünümü güncellendi.',
         noneBelow: 'Bölüm görünümü güncellendi.',
         rowHeightSynced: 'Bölüm görünümü güncellendi.',

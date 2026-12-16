@@ -101,10 +101,12 @@ import { docT, documentLanguage } from './docLanguage';
 import { buildCatalog } from './catalogI18n';
 import {
     DEFAULT_BAND_LAYOUT,
+    inferBandLayoutFromPage,
     stripBandTranslateYFromXslt, stripBrokenBandTransforms,
     syncDesignBandOverlay,
     type DesignBandId, type DesignBandLayout,
 } from './designBands';
+import { tableHasLineRows } from './utils/tableRows';
 import { syncA4PageGuide } from './pageGuide';
 
 /** Satır formülü kolonunun varsayılan alanı (ilk bulunan). */
@@ -4608,11 +4610,14 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
         if (!doc?.body) return;
         const page = pageRootOf(doc) || doc.body;
         // A4 rehberi her zaman; FastReport bölümleri (Master/Detail/Sayfa sonu) ayrı aç/kapa.
-        // Kılavuz çizgisi / sürükleme yok — yalnız yumuşak alan + etiket.
+        // Detail = kalem (satır) tablosunun olduğu yer — otomatik hizalanır.
+        const xslt = xsltContentRef.current;
+        const inferred = inferBandLayoutFromPage(page, (table) => tableHasLineRows(table, xslt));
+        bandLayoutRef.current = inferred;
         syncA4PageGuide(page, true);
         syncDesignBandOverlay(
             page,
-            bandLayoutRef.current,
+            inferred,
             bandLabels(),
             bandsVisibleRef.current,
         );

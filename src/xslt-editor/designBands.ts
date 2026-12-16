@@ -2,8 +2,8 @@
  * FastReport benzeri sayfa bölümleri ? Master / Detail / Sayfa sonu.
  *
  * Editör önizlemesinde yumu?ak alan boyamas? + sol etiket.
- * Sürüklenebilir k?lavuz çizgisi YOK; nesneler serbest düzenlenir,
- * alanlara kilitlenmez. XSLT?ye yaz?lmaz.
+ * Sürüklenebilir k?lavuz çizgisi YOK; nesneler serbest düzenlenir.
+ * Detail band? kalem (sat?r) tablosuna hizalan?r.
  */
 
 export type DesignBandId = 'master' | 'detail' | 'footer';
@@ -185,6 +185,82 @@ const BAND_COLORS: Record<DesignBandId, { bg: string; accent: string }> = {
     detail: { bg: 'rgba(16, 185, 129, 0.045)', accent: '#059669' },
     footer: { bg: 'rgba(245, 158, 11, 0.05)', accent: '#d97706' },
 };
+
+const looksLikeProductHeader = (tr: HTMLTableRowElement) => {
+    if (tr.querySelector('th')) return true;
+    const tip = (tr.textContent || '').replace(/\s+/g, ' ');
+    const hits = [/ürün|urun|item/i, /miktar|qty/i, /kdv|vat/i, /tutar|amount/i]
+        .filter((re) => re.test(tip)).length;
+    return hits >= 2;
+};
+
+const looksLikeProductDataRow = (tr: HTMLTableRowElement) => {
+    if (looksLikeProductHeader(tr)) return false;
+    const cells = Array.from(tr.cells);
+    if (cells.length < 3) return false;
+    const money = cells.filter((c) => /[\d][\d.,]*\s*(?:\u20BA|TL|TRY)?/i.test((c.textContent || '').trim())).length;
+    return money >= 2;
+};
+
+/** Kalem (sat?r) tablosu: class=lines, for-each veya ürün ba?l???. */
+export function findLineItemTableOnPage(
+    page: HTMLElement,
+    isLineTable?: (table: HTMLTableElement) => boolean,
+): HTMLTableElement | null {
+    const tables = Array.from(page.querySelectorAll('table')) as HTMLTableElement[];
+    const scored: { t: HTMLTableElement; score: number }[] = [];
+    for (const t of tables) {
+        if (t.closest(`#${BAND_OVERLAY_ID}`) || t.closest('#__xslt-a4-guide')) continue;
+        let score = 0;
+        if (/\blines\b/i.test(t.className)) score += 5;
+        if (isLineTable?.(t)) score += 4;
+        const rows = Array.from(t.rows) as HTMLTableRowElement[];
+        if (rows.some(looksLikeProductHeader)) score += 3;
+        if (rows.some(looksLikeProductDataRow)) score += 2;
+        if (score > 0) scored.push({ t, score });
+    }
+    scored.sort((a, b) => b.score - a.score);
+    return scored[0]?.t ?? null;
+}
+
+/**
+ * Detail = kalem tablosu (sat?r?n oldu?u yer).
+ * Master = tablonun üstü, Sayfa sonu = tablonun alt?.
+ */
+export function inferBandLayoutFromPage(
+    page: HTMLElement,
+    isLineTable?: (table: HTMLTableElement) => boolean,
+): DesignBandLayout {
+    const pageR = page.getBoundingClientRect();
+    const pageH = pageR.height;
+    if (pageH < 80) return { ...DEFAULT_BAND_LAYOUT };
+
+    const table = findLineItemTableOnPage(page, isLineTable);
+    if (!table) return { ...DEFAULT_BAND_LAYOUT };
+
+    const box = table.getBoundingClientRect();
+    let masterEnd = (box.top - pageR.top) / pageH;
+
+    // Tablonun hemen alt?ndaki ilk blok (özet/toplam) ? Detail orada biter.
+    let nextTop: number | null = null;
+    for (const el of Array.from(page.querySelectorAll<HTMLElement>('table, [data-xslt-obj]'))) {
+        if (el === table || table.contains(el) || el.contains(table)) continue;
+        if (el.closest(`#${BAND_OVERLAY_ID}`) || el.closest('#__xslt-a4-guide')) continue;
+        const r = el.getBoundingClientRect();
+        if (r.height < 8 || r.width < 40) continue;
+        if (r.top < box.bottom - 2) continue;
+        if (nextTop === null || r.top < nextTop) nextTop = r.top;
+    }
+
+    // Detail: tablo yüksekli?i (tek sat?r önizlemede de en az ~56px).
+    let detailBottom = Math.max(box.bottom, box.top + Math.max(box.height, 56)) + 6;
+    if (nextTop !== null) detailBottom = Math.min(detailBottom, nextTop);
+
+    let detailEnd = (detailBottom - pageR.top) / pageH;
+    masterEnd = Math.min(0.85, Math.max(0.08, masterEnd));
+    detailEnd = Math.min(0.95, Math.max(masterEnd + 0.06, detailEnd));
+    return clampBandLayout({ version: 1, masterEnd, detailEnd });
+}
 
 /**
  * FastReport tarz? bölüm katman?: yumu?ak boya + sol etiket.

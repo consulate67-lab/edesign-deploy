@@ -184,7 +184,7 @@ const editor: typeof tr = {
         footer: 'Page footer',
         toggle: 'Sections',
         toggleHint: 'Show FastReport-style Master / Detail / Page footer sections. No guide lines; drag objects freely. Not written into XSLT.',
-        catalogHint: 'The page is split into Master · Detail · Page footer (visual only). Fields need not stay in a section — place objects anywhere. The dashed box is the A4 print boundary.',
+        catalogHint: 'The Detail section aligns to the line-item table; above is Master, below is Page footer (visual only). Fields need not stay in a section. The dashed box is the A4 print boundary.',
         shifted: 'Section view updated.',
         noneBelow: 'Section view updated.',
         rowHeightSynced: 'Section view updated.',
