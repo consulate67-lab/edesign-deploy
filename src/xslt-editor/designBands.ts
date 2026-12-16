@@ -3,12 +3,12 @@
  *
  * Bant çizgileri / isimleri YALNIZ editör yardımcısıdır; XSLT’ye yazılmaz.
  * Sınır oranları (masterEnd / detailEnd) tasarım kimliğine göre localStorage’da
- * tutulur (son konum / kayma referansı).
+ * tutulur.
  *
- * Bant sınırı sürüklenince yalnızca hücre DIŞINDAKI serbest absolute/fixed
- * objelerin top değeri kayar; bu konumlar XSLT’ye gerçek CSS olarak yazılır.
- * Tablo / satır / hücre / akış blokları kaydırılmaz (margin-top yok) —
- * kayıt sonrası üst üste binme ve kolon kaymasını önlemek için.
+ * Bant sınırı sürüklenince YALNIZ görsel bant overlay güncellenir —
+ * fatura objeleri / sonradan eklenen alanlar / tablolar XSLT konumuna
+ * dokunulmaz (eski “objeleri kaydır” davranışı kayma ve üst üste binme
+ * üretiyordu).
  */
 
 export type DesignBandId = 'master' | 'detail' | 'footer';
@@ -81,8 +81,8 @@ export type BandShiftSnapshot = {
 export type BandOverlayHandlers = {
     getLayout: () => DesignBandLayout;
     setLayoutLive: (layout: DesignBandLayout) => void;
-    onDragEnd: (layout: DesignBandLayout, snaps: BandShiftSnapshot[]) => void;
-    scaleOf: (el: HTMLElement) => number;
+    /** Yalnız bant oranını kaydet — obje kaydırma yok. */
+    onDragEnd: (layout: DesignBandLayout) => void;
 };
 
 const SKIP_TAGS = new Set([
@@ -207,8 +207,6 @@ type ActiveBandDrag = {
     edge: 'masterEnd' | 'detailEnd';
     pageTop: number;
     pageH: number;
-    startRatio: number;
-    snaps: BandShiftSnapshot[];
     pointerId: number;
     handle: HTMLElement;
 };
@@ -220,7 +218,7 @@ const finishDrag = () => {
     const d = activeDrag;
     activeDrag = null;
     if (!d || !boundHandlers) return;
-    boundHandlers.onDragEnd(boundHandlers.getLayout(), d.snaps);
+    boundHandlers.onDragEnd(boundHandlers.getLayout());
 };
 
 const onHandlePointerMove = (e: PointerEvent) => {
@@ -234,8 +232,7 @@ const onHandlePointerMove = (e: PointerEvent) => {
             : { version: 1, masterEnd: cur.masterEnd, detailEnd: raw },
     );
     const ratio = activeDrag.edge === 'masterEnd' ? draft.masterEnd : draft.detailEnd;
-    const deltaClient = (ratio - activeDrag.startRatio) * activeDrag.pageH;
-    applyBandShiftDelta(activeDrag.snaps, deltaClient, boundHandlers.scaleOf);
+    // Obje kaydırma yok — yalnız bant çizgisi / katmanları
     boundHandlers.setLayoutLive(draft);
     activeDrag.handle.style.top = `${(ratio * 100).toFixed(3)}%`;
     const bandEl = activeDrag.handle.ownerDocument.getElementById(BAND_OVERLAY_ID);
@@ -427,20 +424,10 @@ export function syncDesignBandOverlay(
                 if (pr.height <= 0) return;
                 e.preventDefault();
                 e.stopPropagation();
-                const startRatio = edge === 'masterEnd'
-                    ? boundHandlers.getLayout().masterEnd
-                    : boundHandlers.getLayout().detailEnd;
-                const edgeY = pr.top + startRatio * pr.height;
-                let snaps = snapshotBandShiftTargets(pageEl, edgeY);
-                if (!snaps.length && doc.body && doc.body !== pageEl) {
-                    snaps = snapshotBandShiftTargets(doc.body, edgeY);
-                }
                 activeDrag = {
                     edge,
                     pageTop: pr.top,
                     pageH: pr.height,
-                    startRatio,
-                    snaps,
                     pointerId: e.pointerId,
                     handle: handle!,
                 };

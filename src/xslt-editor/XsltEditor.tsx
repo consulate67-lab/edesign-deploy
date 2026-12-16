@@ -97,7 +97,7 @@ import {
     DEFAULT_BAND_LAYOUT,
     loadBandLayout, saveBandLayout, stripBandTranslateYFromXslt, stripBrokenBandTransforms,
     syncDesignBandOverlay,
-    type BandShiftSnapshot, type DesignBandId, type DesignBandLayout,
+    type DesignBandId, type DesignBandLayout,
 } from './designBands';
 import { syncA4PageGuide } from './pageGuide';
 
@@ -4460,25 +4460,6 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
         footer: i18n.t('editor.bands.footer'),
     }), []);
 
-    const locatorOfBandEl = useCallback((el: HTMLElement): PreviewLocator | null => {
-        const doc = el.ownerDocument;
-        const objId = el.getAttribute('data-xslt-obj');
-        if (objId) return { kind: 'obj', id: objId };
-        const ri = el.getAttribute('data-render-index');
-        if (ri != null && ri !== '' && !Number.isNaN(Number(ri))) return { kind: 'bind', index: Number(ri) };
-        let node: HTMLElement | null = el;
-        while (node && node !== doc.body) {
-            const xsrc = node.getAttribute('data-xsrc');
-            if (xsrc != null && xsrc !== '' && !Number.isNaN(Number(xsrc))) {
-                const same = doc.querySelectorAll(`[data-xsrc="${xsrc}"]`);
-                const nth = Math.max(0, Array.from(same).indexOf(node));
-                return { kind: 'el', ordinal: Number(xsrc), nth };
-            }
-            node = node.parentElement;
-        }
-        return null;
-    }, []);
-
     /** Önizlemedeki gerçek konum/ölçüleri tek seferde XSLT’ye yazar (kayıt/indirme öncesi). */
     const persistLiveLayoutToXslt = useCallback(() => {
         flushSourceEdits();
@@ -4554,48 +4535,13 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
         }
     }, [flushSourceEdits, resolveSourceTag, footerObjectIds]);
 
-    const commitBandShift = useCallback((layout: DesignBandLayout, snaps: BandShiftSnapshot[]) => {
-        // Bant oranları yalnız localStorage (XSLT’ye bant yazılmaz)
+    const commitBandShift = useCallback((layout: DesignBandLayout) => {
+        // Bant yalnız görsel yardımcı — objelerin XSLT konumuna dokunulmaz
+        // (sonradan eklenen absolute alanlar + tablolar birlikte kayınca bozuluyordu).
         bandLayoutRef.current = layout;
         saveBandLayout(layout, customUpload ? 'custom-upload' : (design.id ?? bandStorageId));
         setBandLayout(layout);
-        if (!snaps.length) {
-            setSaveMessage(`⚠ ${i18n.t('editor.bands.noneBelow')}`);
-            return;
-        }
-        const deltaOf = (s: BandShiftSnapshot) => (parseFloat(s.el.style.top) || 0) - s.base;
-        if (!snaps.some((s) => Math.abs(deltaOf(s)) > 0.5)) return;
-        flushSourceEdits();
-        // Tek XSLT yazımı — her objede setXsltContent yapmak yeniden çizimde kayma üretir
-        let next = stripBandTranslateYFromXslt(xsltContentRef.current);
-        let moved = 0;
-        for (const s of snaps) {
-            const loc = locatorOfBandEl(s.el);
-            if (!loc) continue;
-            const left = formatLength(parseFloat(s.el.style.left) || s.left, 'px');
-            const top = formatLength(parseFloat(s.el.style.top) || s.base, 'px');
-            if (s.el.style.position !== 'absolute' && s.el.style.position !== 'fixed') {
-                s.el.style.position = 'absolute';
-            }
-            s.el.style.left = left;
-            s.el.style.top = top;
-            for (const [prop, v] of [['position', 'absolute'], ['left', left], ['top', top]] as const) {
-                const tag = resolveSourceTag(next, loc);
-                if (!tag) break;
-                next = setTagStyleProperty(next, tag, prop, v);
-            }
-            moved += 1;
-        }
-        if (next !== xsltContentRef.current) {
-            xsltContentRef.current = next;
-            editKeyRef.current = `band-shift:${Date.now()}`;
-            setXsltContent(next);
-        }
-        if (moved > 0) {
-            setSaveMessage(`↕ ${i18n.t('editor.bands.shifted', { count: moved })}`);
-            setPositionRev((r) => r + 1);
-        }
-    }, [design.id, bandStorageId, customUpload, flushSourceEdits, locatorOfBandEl, resolveSourceTag]);
+    }, [design.id, bandStorageId, customUpload]);
 
     persistLiveLayoutToXsltRef.current = persistLiveLayoutToXslt;
 
@@ -4614,7 +4560,6 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
                 getLayout: () => bandLayoutRef.current,
                 setLayoutLive: (layout) => { bandLayoutRef.current = layout; },
                 onDragEnd: commitBandShift,
-                scaleOf: clientScale,
             },
         );
     }, [bandLabels, commitBandShift]);

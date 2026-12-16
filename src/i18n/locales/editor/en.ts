@@ -184,9 +184,9 @@ const editor: typeof tr = {
         footer: 'Bottom band',
         toggle: 'Bands',
         toggleHint: 'FastReport-like design bands (aid only). Boundaries are stored in the browser; lines are not written to XSLT. The A4 frame is always visible.',
-        catalogHint: 'Band lines are design aids. Dragging shifts only free (absolute) objects and whole tables—not rows. The dashed A4 box shows the print page boundary.',
-        shifted: '{{count}} object(s) shifted to the band boundary.',
-        noneBelow: 'No free (outside-cell) objects below the divider. Tables and in-cell fields are not shifted by bands; their positions are kept on save.',
+        catalogHint: 'Band lines are visual aids only; dragging them does not move invoice objects or added fields. Drag an object directly or use ↕ Move. The dashed box shows the print page boundary.',
+        shifted: 'Band boundary updated (objects left in place).',
+        noneBelow: 'Band boundary updated. Invoice content is not shifted by bands.',
         cleanedTransforms: 'Broken band-shift (translateY) leftovers were cleaned; column alignment should recover.',
     },
     preview: {
