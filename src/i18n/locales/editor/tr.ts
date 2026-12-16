@@ -561,7 +561,7 @@ const editor = {
     },
     rows: {
         title: 'Alt toplam / özet satırı',
-        note: 'Kalem tablosu dışındaki özet satırlarını alta ekleyebilir, çoğaltabilir, silebilir veya ↑↓ ile sırasını değiştirebilirsiniz. Satır eklerken soldaki XSLT alanlarından seçin.',
+        note: 'Kalem tablosu dışındaki özet satırlarını alta ekleyebilir, çoğaltabilir, silebilirsiniz. Sırayı değiştirmek için satırı sürükleyin veya ↑↓ / ↕ Satırı taşı kullanın. Satır eklerken soldaki XSLT alanlarından seçin.',
         add: 'Satır ekle…',
         addHint: 'Soldaki alanlardan seçerek yeni özet satırı oluşturur',
         blank: 'Boş satır',

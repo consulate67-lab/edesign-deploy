@@ -3403,6 +3403,8 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
         else if (loc.kind === 'bind') moveBinding(loc.index, target);
         else if (loc.kind === 'el') moveLiteral(loc.ordinal, target);
     }, [moveObject, moveBinding, moveLiteral]);
+    const moveToRef = useRef(moveTo);
+    moveToRef.current = moveTo;
 
     /**
      * Konumlandırmayı (position/left/top) önizlemeye ve hemen XSLT'ye yazar.
@@ -4840,8 +4842,31 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
             source?: HTMLElement;
             /** Çoklu seçimde birlikte taşınan diğer öğeler. */
             companions?: DragCompanion[];
+            /** Özet/alt toplam satırı: absolute değil, kardeş <tr> sırası. */
+            summaryRow?: boolean;
+            lastX?: number;
+            lastY?: number;
+            originOpacity?: string;
         };
         let drag: DragState | null = null;
+        /** Özet satır hücresi seçiliyse sürükleme birimi = tüm <tr>. */
+        const beginSummaryRowDrag = (from: HTMLElement, ev: MouseEvent): boolean => {
+            if (design.paid) return false;
+            const ctx = findSummaryTableContext(from, xsltContentRef.current);
+            if (!ctx?.row?.hasAttribute('data-xsrc')) return false;
+            const ordinal = Number(ctx.row.getAttribute('data-xsrc'));
+            if (Number.isNaN(ordinal)) return false;
+            const same = Array.from(ctx.row.ownerDocument.querySelectorAll(`[data-xsrc="${ordinal}"]`));
+            ev.preventDefault();
+            drag = {
+                el: ctx.row,
+                locator: { kind: 'el', ordinal, nth: Math.max(0, same.indexOf(ctx.row)) },
+                sx: ev.clientX, sy: ev.clientY, started: false,
+                mode: 'static', unit: 'px', left: 0, top: 0, scale: 1,
+                summaryRow: true, lastX: ev.clientX, lastY: ev.clientY,
+            };
+            return true;
+        };
         const dropDetached = (d: DragState & { source: HTMLElement }) => {
             const ghost = d.el;
             const probe = doc.createElement('span');
@@ -4889,6 +4914,75 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
             if (!d?.started) return;
             d.el.removeAttribute('data-xslt-dragging');
             suppressClickUntilRef.current = Date.now() + 300;
+            if (d.summaryRow) {
+                if (d.originOpacity !== undefined) d.el.style.opacity = d.originOpacity;
+                else d.el.style.removeProperty('opacity');
+                markDropTarget(null);
+                const cx = d.lastX ?? d.sx;
+                const cy = d.lastY ?? d.sy;
+                const under = doc.elementFromPoint(cx, cy) as Element | null;
+                let target = resolveInsertTarget(under, 'auto', { rowMove: true });
+                if (target?.el === d.el || (target && d.el.contains(target.el))) {
+                    setSaveMessage(`ℹ ${i18n.t('editor.rows.dropHint')}`);
+                    return;
+                }
+                // InsertPosition yalnız after|inside — "önce" için bir önceki satırın altına bırak.
+                if (target?.el.tagName === 'TR') {
+                    const r = target.el.getBoundingClientRect();
+                    if (cy <= (r.top + r.bottom) / 2) {
+                        const prev = target.el.previousElementSibling as HTMLElement | null;
+                        if (prev === d.el) {
+                            setSaveMessage(`ℹ ${i18n.t('editor.rows.dropHint')}`);
+                            return;
+                        }
+                        if (prev?.tagName === 'TR' && prev.hasAttribute('data-xsrc')) {
+                            const ordinal = Number(prev.getAttribute('data-xsrc'));
+                            if (!Number.isNaN(ordinal)) {
+                                target = { el: prev, ordinal, position: 'after' };
+                            }
+                        } else {
+                            // İlk satırın üstüne: kardeş indekslerine göre adım adım kaydır.
+                            const parent = target.el.parentElement;
+                            const rows = parent
+                                ? Array.from(parent.children).filter((n): n is HTMLElement => (
+                                    n instanceof HTMLElement && n.tagName === 'TR' && n.hasAttribute('data-xsrc')
+                                ))
+                                : [];
+                            const from = rows.indexOf(d.el);
+                            const to = rows.indexOf(target.el);
+                            if (from >= 0 && to >= 0 && from !== to) {
+                                flushSourceEditsRef.current();
+                                let xslt = xsltContentRef.current;
+                                let tag = findLiteralTagByOrdinal(xslt, d.locator.kind === 'el' ? d.locator.ordinal : -1);
+                                if (!tag) {
+                                    setSaveMessage(`⚠ ${i18n.t('editor.rows.editFailed')}`);
+                                    return;
+                                }
+                                const steps = to < from ? to - from : to - from - 1;
+                                const dir = (steps < 0 ? -1 : 1) as -1 | 1;
+                                for (let i = 0; i < Math.abs(steps); i++) {
+                                    const next = moveSummaryRowBy(xslt, tag, dir);
+                                    if (!next || next === xslt) break;
+                                    xslt = next;
+                                    tag = findLiteralTagByOrdinal(xslt, d.locator.kind === 'el' ? d.locator.ordinal : -1) ?? tag;
+                                }
+                                if (xslt !== xsltContentRef.current) {
+                                    xsltContentRef.current = xslt;
+                                    setXsltContent(xslt);
+                                    setSaveMessage(`↕ ${i18n.t('editor.rows.moved')}`);
+                                }
+                                return;
+                            }
+                        }
+                    }
+                }
+                if (!target) {
+                    setSaveMessage(`ℹ ${i18n.t('editor.rows.dropHint')}`);
+                    return;
+                }
+                moveToRef.current(d.locator, target);
+                return;
+            }
             if (d.source) {
                 dropDetached({ ...d, source: d.source });
                 return;
@@ -4913,6 +5007,8 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
             if (target.closest?.('[data-band-handle]')) return;
             const obj = target.closest?.('[data-xslt-obj]') as HTMLElement | null;
             const sel = selectedObjectRef.current;
+            // Özet satır (Mal/Hizmet Toplamı vb.): seçili hücre/satır sürüklenince tüm <tr> taşınır.
+            if (sel?.element && sel.element.contains(target) && beginSummaryRowDrag(sel.element, e)) return;
             let el: HTMLElement | null = null;
             let locator: PreviewLocator | null = null;
             if (obj) {
@@ -4950,10 +5046,21 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
         const mouseMoveHandler = (e: MouseEvent) => {
             if (!drag) return;
             if ((e.buttons & 1) === 0) { endDrag(); return; }
+            drag.lastX = e.clientX;
+            drag.lastY = e.clientY;
             const dx = e.clientX - drag.sx;
             const dy = e.clientY - drag.sy;
             if (!drag.started) {
                 if (Math.abs(dx) < 4 && Math.abs(dy) < 4) return;
+                if (drag.summaryRow) {
+                    drag.started = true;
+                    drag.originOpacity = drag.el.style.opacity || '';
+                    drag.el.style.opacity = '0.55';
+                    drag.el.setAttribute('data-xslt-dragging', '');
+                    e.preventDefault();
+                    markDropTarget(resolveInsertTarget(e.target as Element, 'auto', { rowMove: true }));
+                    return;
+                }
                 if (drag.source) {
                     const src = drag.source;
                     const view = doc.defaultView;
@@ -5034,6 +5141,10 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
                 }
             }
             e.preventDefault();
+            if (drag.summaryRow) {
+                markDropTarget(resolveInsertTarget(e.target as Element, 'auto', { rowMove: true }));
+                return;
+            }
             drag.el.style.left = `${drag.left + dx / drag.scale}px`;
             drag.el.style.top = `${drag.top + dy / drag.scale}px`;
             for (const c of drag.companions || []) {
