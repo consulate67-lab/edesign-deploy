@@ -4856,21 +4856,27 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
             originOpacity?: string;
         };
         let drag: DragState | null = null;
-        /** Yan yana kart hücresi → tüm table.cards bloğu. */
+        /**
+         * Yan yana kart tablosu (SATICI/SAYIN): yalnız <table> seçiliyken taşınır.
+         * Hücre/içerik seçiminde tabloya yükseltme yok — aksi halde üst alanı
+         * kaydırınca tüm kart + altındaki kalemler birlikte kayıyordu.
+         */
         const beginCardTableDrag = (from: HTMLElement, ev: MouseEvent): boolean => {
             if (design.paid) return false;
             const ctx = findCardTableContext(from, xsltContentRef.current);
-            if (!ctx) return false;
+            if (!ctx || from !== ctx.table) return false;
             const ordinal = Number(ctx.table.getAttribute('data-xsrc'));
             if (Number.isNaN(ordinal)) return false;
             if (!placementOfElement(xsltContentRef.current, ordinal).movable) return false;
             const same = Array.from(ctx.table.ownerDocument.querySelectorAll(`[data-xsrc="${ordinal}"]`));
+            // Zaten absolute ise absolute sürükle; değilse relative (akışta kalır, alt içerik zıplamaz).
+            const mode = readPositionMode(ctx.table) === 'absolute' ? 'absolute' : 'relative';
             ev.preventDefault();
             drag = {
                 el: ctx.table,
                 locator: { kind: 'el', ordinal, nth: Math.max(0, same.indexOf(ctx.table)) },
                 sx: ev.clientX, sy: ev.clientY, started: false,
-                mode: 'absolute', unit: 'px', left: 0, top: 0, scale: 1,
+                mode, unit: 'px', left: 0, top: 0, scale: 1,
                 cardTable: true, lastX: ev.clientX, lastY: ev.clientY,
             };
             return true;
@@ -5127,10 +5133,19 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
                 drag.unit = parseLength(el.style.left || el.style.top || '').unit;
                 drag.mode = readPositionMode(el);
                 if (drag.cardTable) {
-                    const pinned = pinAbsolute(el);
-                    drag.mode = 'absolute';
-                    drag.left = pinned.left;
-                    drag.top = pinned.top;
+                    // Absolute’e alma: akıştan çıkınca SATICI altındaki kalem tablosu
+                    // yukarı zıplıyor (“kaydırır kaydırmaz hepsi hareket ediyor”).
+                    if (drag.mode === 'absolute') {
+                        const pinned = pinAbsolute(el);
+                        drag.left = pinned.left;
+                        drag.top = pinned.top;
+                    } else {
+                        el.style.position = 'relative';
+                        const cs = doc.defaultView?.getComputedStyle(el);
+                        drag.left = parseLength(el.style.left || '').px || parseFloat(cs?.left || '') || 0;
+                        drag.top = parseLength(el.style.top || '').px || parseFloat(cs?.top || '') || 0;
+                        drag.mode = 'relative';
+                    }
                     drag.scale = clientScale(el);
                     el.setAttribute('data-xslt-dragging', '');
                     e.preventDefault();

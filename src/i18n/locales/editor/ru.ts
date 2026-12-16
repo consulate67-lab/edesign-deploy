@@ -563,11 +563,12 @@ const editor: typeof tr = {
     },
     cards: {
         title: 'Card block (SELLER / BUYER)',
-        note: 'Side-by-side card cells are not made absolute one-by-one (layout breaks). The whole card table moves together.',
-        move: 'Move card block',
-        moveHint: 'SELLER and BUYER move together; click the target',
-        dragHint: 'Or drag the selected card in the preview — SELLER and BUYER slide together.',
+        note: 'Do not make cells absolute one-by-one (layout breaks). Select the table with this button first; dragging keeps it in flow so the line-item table below stays put.',
+        move: 'Select / move card block',
+        moveHint: 'Selects the table; drag in the preview (content below will not jump)',
+        dragHint: 'With the table selected, drag — SELLER/BUYER move together; the item table does not.',
     },
+
     rows: {
         title: 'Subtotal / summary row',
         note: 'You can add, duplicate, delete, or reorder summary rows outside the line-item table. When adding a row, choose which fields appear and in what order.',

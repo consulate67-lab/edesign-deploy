@@ -561,10 +561,10 @@ const editor = {
     },
     cards: {
         title: 'Kart bloğu (SATICI / SAYIN)',
-        note: 'Yan yana kart hücreleri tek tek absolute yapılmaz (düzen bozulur). Tüm kart tablosu birlikte taşınır.',
-        move: 'Kart bloğunu taşı',
-        moveHint: 'SATICI ve SAYIN birlikte taşınır; hedefe tıklayın',
-        dragHint: 'Ya da seçili kartı önizlemede sürükleyin — SATICI ve SAYIN beraber kayar.',
+        note: 'Hücreleri tek tek absolute yapmayın (düzen bozulur). Bloğu taşımak için önce bu düğmeyle tabloyu seçin; sürükleyince akışta kalır, alttaki kalem tablosu yerinde durur.',
+        move: 'Kart bloğunu seç / taşı',
+        moveHint: 'Tabloyu seçer; önizlemede sürükleyerek kaydırın (alt içerik zıplamaz)',
+        dragHint: 'Tablo seçiliyken sürükleyin — SATICI/SAYIN beraber kayar, kalem tablosu hareket etmez.',
     },
     rows: {
         title: 'Alt toplam / özet satırı',
