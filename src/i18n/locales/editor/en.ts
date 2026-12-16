@@ -80,9 +80,9 @@ const editor: typeof tr = {
             absolute: 'Position relative to the top-left corner of the page. You can also drag the object in the preview.',
             absoluteInCell: 'Position is relative to this table cell; drag to place it where you want inside the cell. Final display will not shift rows.',
             relative: 'The object keeps its place and is shown shifted by X/Y. You can also drag it.',
-            static: 'The object stays in the page flow. Dragging will not break layout; use ↕ Move to relocate. For free placement choose Position → "Fixed on page".',
+            static: 'The object stays in the page flow. Dragging shifts it in place (relative) without jumping content below. For free page placement choose "Fixed on page".',
         },
-        flowDragBlocked: 'In-flow objects cannot be dragged (keeps layout). Use ↕ Move, or set Position → "Fixed on page".',
+        flowDragBlocked: 'This is part of table structure and cannot be dragged alone. Drag the card block (SELLER/BUYER) or use ↕ Move.',
     },
     formula: {
         prefix: 'Text before',
@@ -563,10 +563,10 @@ const editor: typeof tr = {
     },
     cards: {
         title: 'Card block (SELLER / BUYER)',
-        note: 'Do not make cells absolute one-by-one (layout breaks). Select the table with this button first; dragging keeps it in flow so the line-item table below stays put.',
-        move: 'Select / move card block',
-        moveHint: 'Selects the table; drag in the preview (content below will not jump)',
-        dragHint: 'With the table selected, drag — SELLER/BUYER move together; the item table does not.',
+        note: 'Drag SATICI or SAYIN: the block moves together and the line-item table stays put. No need to make cells absolute.',
+        move: 'Select card block',
+        moveHint: 'Selects the whole card table; then drag in the preview',
+        dragHint: 'Drag the SATICI/SAYIN area in the preview — they move together; the item table stays.',
     },
     rows: {
         title: 'Subtotal / summary row',

@@ -563,11 +563,12 @@ const editor: typeof tr = {
     },
     cards: {
         title: 'Card block (SELLER / BUYER)',
-        note: 'Do not make cells absolute one-by-one (layout breaks). Select the table with this button first; dragging keeps it in flow so the line-item table below stays put.',
-        move: 'Select / move card block',
-        moveHint: 'Selects the table; drag in the preview (content below will not jump)',
-        dragHint: 'With the table selected, drag — SELLER/BUYER move together; the item table does not.',
+        note: 'Drag SATICI or SAYIN: the block moves together and the line-item table stays put. No need to make cells absolute.',
+        move: 'Select card block',
+        moveHint: 'Selects the whole card table; then drag in the preview',
+        dragHint: 'Drag the SATICI/SAYIN area in the preview — they move together; the item table stays.',
     },
+
 
     rows: {
         title: 'Subtotal / summary row',

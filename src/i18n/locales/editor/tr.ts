@@ -78,9 +78,9 @@ const editor = {
             absolute: 'Sayfanın sol üst köşesine göre konum. Önizlemede objeyi sürükleyerek de taşıyabilirsiniz.',
             absoluteInCell: 'Konum bu tablo hücresine göredir; sürükleyerek hücre içinde istediğiniz yere koyabilirsiniz. Nihai gösterimde satır kayması olmaz.',
             relative: 'Obje yerini korur, X/Y kadar kaydırılarak gösterilir. Sürükleyerek de kaydırabilirsiniz.',
-            static: 'Obje sayfa akışında durur. Sürükleme akış düzenini bozmaz; taşımak için ↕ Taşı kullanın. Serbest konum için Konum → "Sayfada sabit konum" seçin.',
+            static: 'Obje sayfa akışında durur. Önizlemede sürükleyince yerinden kaydırılır (relative); alttaki içerik zıplamaz. Sayfaya serbest sabitlemek için "Sayfada sabit konum" seçin.',
         },
-        flowDragBlocked: 'Akıştaki öğe sürüklenmez (düzen bozulmasın). Taşımak için ↕ Taşı kullanın veya Konum’dan "Sayfada sabit konum" seçin.',
+        flowDragBlocked: 'Bu öğe tablo yapısının parçası; tek başına sürüklenemez. Kart bloğunu (SATICI/SAYIN) veya ↕ Taşı ile taşıyın.',
     },
     formula: {
         prefix: 'Önündeki metin',
@@ -561,10 +561,10 @@ const editor = {
     },
     cards: {
         title: 'Kart bloğu (SATICI / SAYIN)',
-        note: 'Hücreleri tek tek absolute yapmayın (düzen bozulur). Bloğu taşımak için önce bu düğmeyle tabloyu seçin; sürükleyince akışta kalır, alttaki kalem tablosu yerinde durur.',
-        move: 'Kart bloğunu seç / taşı',
-        moveHint: 'Tabloyu seçer; önizlemede sürükleyerek kaydırın (alt içerik zıplamaz)',
-        dragHint: 'Tablo seçiliyken sürükleyin — SATICI/SAYIN beraber kayar, kalem tablosu hareket etmez.',
+        note: 'SATICI veya SAYIN’i sürükleyin: blok birlikte kayar, alttaki kalem tablosu yerinde kalır. Hücreleri absolute yapmaya gerek yok.',
+        move: 'Kart bloğunu seç',
+        moveHint: 'Tüm kart tablosunu seçer; ardından önizlemede sürükleyin',
+        dragHint: 'Önizlemede SATICI/SAYIN alanını sürükleyin — birlikte kayar, kalem tablosu durur.',
     },
     rows: {
         title: 'Alt toplam / özet satırı',

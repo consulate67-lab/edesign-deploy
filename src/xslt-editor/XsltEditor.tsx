@@ -4857,19 +4857,19 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
         };
         let drag: DragState | null = null;
         /**
-         * Yan yana kart tablosu (SATICI/SAYIN): yalnız <table> seçiliyken taşınır.
-         * Hücre/içerik seçiminde tabloya yükseltme yok — aksi halde üst alanı
-         * kaydırınca tüm kart + altındaki kalemler birlikte kayıyordu.
+         * SATICI/SAYIN kartı: hücre / akış içi içerik seçiliyse tüm table.cards
+         * relative kaydırılır (absolute değil → alttaki kalem tablosu zıplamaz).
+         * Zaten absolute olan iç alanlar kendi sürüklemesine bırakılır.
          */
         const beginCardTableDrag = (from: HTMLElement, ev: MouseEvent): boolean => {
             if (design.paid) return false;
             const ctx = findCardTableContext(from, xsltContentRef.current);
-            if (!ctx || from !== ctx.table) return false;
+            if (!ctx) return false;
+            if (from !== ctx.table && readPositionMode(from) === 'absolute') return false;
             const ordinal = Number(ctx.table.getAttribute('data-xsrc'));
             if (Number.isNaN(ordinal)) return false;
             if (!placementOfElement(xsltContentRef.current, ordinal).movable) return false;
             const same = Array.from(ctx.table.ownerDocument.querySelectorAll(`[data-xsrc="${ordinal}"]`));
-            // Zaten absolute ise absolute sürükle; değilse relative (akışta kalır, alt içerik zıplamaz).
             const mode = readPositionMode(ctx.table) === 'absolute' ? 'absolute' : 'relative';
             ev.preventDefault();
             drag = {
@@ -5151,10 +5151,45 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
                     e.preventDefault();
                     return;
                 }
-                // KRİTİK: Akıştaki (static) öğeyi sürükleyince absolute yapma.
-                // SATICI/SAYIN kartları ve eklenen alanlar sayfa dışına kaçıyordu.
-                // Serbest sürükleme yalnız zaten absolute/fixed olanlar için.
+                // Akıştaki (static) öğe: absolute YAPMA (düzen bozulur).
+                // Kart tablosundaysa tüm bloğu relative kaydır; değilse öğeyi relative yap.
                 if (drag.mode === 'static') {
+                    const cardCtx = findCardTableContext(el, xsltContentRef.current);
+                    if (cardCtx) {
+                        const ordinal = Number(cardCtx.table.getAttribute('data-xsrc'));
+                        if (!Number.isNaN(ordinal) && placementOfElement(xsltContentRef.current, ordinal).movable) {
+                            const same = Array.from(cardCtx.table.ownerDocument.querySelectorAll(`[data-xsrc="${ordinal}"]`));
+                            drag.el = cardCtx.table;
+                            drag.locator = { kind: 'el', ordinal, nth: Math.max(0, same.indexOf(cardCtx.table)) };
+                            drag.cardTable = true;
+                            drag.mode = readPositionMode(cardCtx.table) === 'absolute' ? 'absolute' : 'relative';
+                            if (drag.mode === 'absolute') {
+                                const pinned = pinAbsolute(cardCtx.table);
+                                drag.left = pinned.left;
+                                drag.top = pinned.top;
+                            } else {
+                                cardCtx.table.style.position = 'relative';
+                                const cs = doc.defaultView?.getComputedStyle(cardCtx.table);
+                                drag.left = parseLength(cardCtx.table.style.left || '').px || parseFloat(cs?.left || '') || 0;
+                                drag.top = parseLength(cardCtx.table.style.top || '').px || parseFloat(cs?.top || '') || 0;
+                            }
+                            drag.scale = clientScale(cardCtx.table);
+                            cardCtx.table.setAttribute('data-xslt-dragging', '');
+                            e.preventDefault();
+                            return;
+                        }
+                    }
+                    if (!isTableStructureEl(el) && drag.locator.kind === 'el'
+                        && placementOfElement(xsltContentRef.current, drag.locator.ordinal).movable) {
+                        el.style.position = 'relative';
+                        drag.mode = 'relative';
+                        drag.left = parseLength(el.style.left || '').px || 0;
+                        drag.top = parseLength(el.style.top || '').px || 0;
+                        drag.scale = clientScale(el);
+                        el.setAttribute('data-xslt-dragging', '');
+                        e.preventDefault();
+                        return;
+                    }
                     drag = null;
                     setSaveMessage(`⚠ ${i18n.t('editor.position.flowDragBlocked')}`);
                     return;
@@ -7000,7 +7035,6 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
                                                     if (Number.isNaN(ordinal)) return;
                                                     const same = Array.from(table.ownerDocument.querySelectorAll(`[data-xsrc="${ordinal}"]`));
                                                     const nth = Math.max(0, same.indexOf(table));
-                                                    // Tabloyu seç; sürükleme beginCardTableDrag ile absolute taşır (hücreleri bozmaz).
                                                     openSelection(null, table, { kind: 'el', ordinal, nth });
                                                     setSaveMessage(`↕ ${t('editor.cards.dragHint')}`);
                                                 }}
