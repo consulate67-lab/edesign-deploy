@@ -76,7 +76,7 @@ import {
     setElementHiddenInXslt, isHiddenOpenTag, type ColumnAction,
 } from './utils/tableColumns';
 import {
-    findSummaryTableContext, findCardTableContext,
+    findSummaryTableContext, findCardTableContext, findLineItemTableContext,
     addEmptyRowAfter, duplicateRowAfter, removeSummaryRow, countSiblingRows,
     elevateCellTargetToRow, isValidRowDropTarget, addConfiguredRowAfter, moveSummaryRowBy, type SummaryCellSpec,
 } from './utils/tableRows';
@@ -3225,6 +3225,10 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
         () => findCardTableContext(selectedObject?.element ?? null, xsltContent),
         [selectedObject, xsltContent],
     );
+    const selectedLineTableCtx = useMemo(
+        () => findLineItemTableContext(selectedObject?.element ?? null, xsltContent),
+        [selectedObject, xsltContent],
+    );
 
     /** Taşınacak öğenin önizlemedeki kutusunu XSLT stilinde px olarak sabitler. */
     const freezeSelectedSizeIntoXslt = useCallback((xslt: string, tag: SourceTag): string => {
@@ -4888,25 +4892,22 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
             companions?: DragCompanion[];
             /** Özet/alt toplam satırı: absolute değil, kardeş <tr> sırası. */
             summaryRow?: boolean;
-            /** SATICI/SAYIN kart tablosu: hücre değil tüm <table> absolute taşınır. */
+            /** SATICI/SAYIN veya kalem tablosu: tüm <table> relative kaydırılır. */
             cardTable?: boolean;
             lastX?: number;
             lastY?: number;
             originOpacity?: string;
         };
         let drag: DragState | null = null;
-        /**
-         * Kart bloğu: yalnız <table> seçiliyken (Kart bloğunu seç) birlikte kayar.
-         * Hücre / FATURA BİLGİLERİ div’i sürüklenince tüm tabloya yükseltilmez —
-         * aksi halde “birini hareket ettirince hepsi hareket ediyor”.
-         */
-        const beginCardTableDrag = (from: HTMLElement, ev: MouseEvent): boolean => {
+        /** Kart veya kalem tablosu: yalnız <table> seçiliyken relative blok kaydır. */
+        const beginBlockTableDrag = (from: HTMLElement, ev: MouseEvent): boolean => {
             if (design.paid) return false;
-            const ctx = findCardTableContext(from, xsltContentRef.current);
+            const xslt = xsltContentRef.current;
+            const ctx = findCardTableContext(from, xslt) ?? findLineItemTableContext(from, xslt);
             if (!ctx || from !== ctx.table) return false;
             const ordinal = Number(ctx.table.getAttribute('data-xsrc'));
             if (Number.isNaN(ordinal)) return false;
-            if (!placementOfElement(xsltContentRef.current, ordinal).movable) return false;
+            if (!placementOfElement(xslt, ordinal).movable) return false;
             const same = Array.from(ctx.table.ownerDocument.querySelectorAll(`[data-xsrc="${ordinal}"]`));
             ev.preventDefault();
             drag = {
@@ -5076,8 +5077,8 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
             if (target.closest?.('[data-band-handle]')) return;
             const obj = target.closest?.('[data-xslt-obj]') as HTMLElement | null;
             const sel = selectedObjectRef.current;
-            // Kart bloğu: yalnız tablo seçiliyse (Kart bloğunu seç) birlikte kayar.
-            if (sel?.element && sel.element.contains(target) && beginCardTableDrag(sel.element, e)) return;
+            // Kart / kalem tablosu: yalnız tablo seçiliyse blok olarak kayar.
+            if (sel?.element && sel.element.contains(target) && beginBlockTableDrag(sel.element, e)) return;
             // Özet satır (Mal/Hizmet Toplamı vb.): seçili hücre/satır sürüklenince tüm <tr> taşınır.
             if (sel?.element && sel.element.contains(target) && beginSummaryRowDrag(sel.element, e)) return;
             let el: HTMLElement | null = null;
@@ -7047,6 +7048,32 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
                                             </button>
                                             <div style={{ fontSize: '10px', color: '#64748b', marginTop: '6px', lineHeight: 1.4 }}>
                                                 {t('editor.cards.dragHint')}
+                                            </div>
+                                        </div>
+                                    )}
+                                    {selectedLineTableCtx && el && !design.paid && (
+                                        <div data-line-table-actions>
+                                            {sectionTitle(t('editor.lineTable.title'), '#7c3aed')}
+                                            {noteBox(t('editor.lineTable.note'), 'info')}
+                                            <button
+                                                type="button"
+                                                data-line-table-move
+                                                onClick={() => {
+                                                    const table = selectedLineTableCtx.table;
+                                                    const ordinal = Number(table.getAttribute('data-xsrc'));
+                                                    if (Number.isNaN(ordinal)) return;
+                                                    const same = Array.from(table.ownerDocument.querySelectorAll(`[data-xsrc="${ordinal}"]`));
+                                                    const nth = Math.max(0, same.indexOf(table));
+                                                    openSelection(null, table, { kind: 'el', ordinal, nth });
+                                                    setSaveMessage(`↕ ${t('editor.lineTable.dragHint')}`);
+                                                }}
+                                                title={t('editor.lineTable.moveHint')}
+                                                style={{ width: '100%', marginTop: '8px', padding: '7px 10px', background: 'rgba(124, 58, 237, 0.12)', border: '1px solid rgba(124, 58, 237, 0.4)', borderRadius: '4px', color: '#6d28d9', fontSize: '11px', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}
+                                            >
+                                                ↕ {t('editor.lineTable.move')}
+                                            </button>
+                                            <div style={{ fontSize: '10px', color: '#64748b', marginTop: '6px', lineHeight: 1.4 }}>
+                                                {t('editor.lineTable.dragHint')}
                                             </div>
                                         </div>
                                     )}

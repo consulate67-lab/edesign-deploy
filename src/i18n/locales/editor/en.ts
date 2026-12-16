@@ -568,6 +568,13 @@ const editor: typeof tr = {
         moveHint: 'Selects the whole card table for moving together',
         dragHint: 'Use this button then drag to move the whole block. For a single box, select that box and drag.',
     },
+    lineTable: {
+        title: 'Line-item table (products)',
+        note: 'Product / qty fields repeat on every line and cannot be moved alone. Select the whole table with the button below, then drag.',
+        move: 'Select line-item table',
+        moveHint: 'Selects the product table; drag in the preview to shift it',
+        dragHint: 'With the table selected, drag — line rows move together without breaking the XSLT skeleton.',
+    },
     rows: {
         title: 'Subtotal / summary row',
         note: 'You can add, duplicate, delete, or reorder summary rows outside the line-item table with ↑↓. When adding a row, pick fields from the left XSLT catalog.',

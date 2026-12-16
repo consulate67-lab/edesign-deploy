@@ -58,6 +58,29 @@ export function findCardTableContext(start: Element | null, xslt: string): CardT
     return { table, cell, tableTag };
 }
 
+export type LineItemTableContext = {
+    table: HTMLTableElement;
+    cell: HTMLTableCellElement | null;
+    tableTag: SourceTag;
+};
+
+/**
+ * Kalem (ürün) tablosu: for-each satırları olan tablo.
+ * Tek hücre/alan taşınmaz; tüm tablo relative blok olarak kaydırılabilir.
+ */
+export function findLineItemTableContext(start: Element | null, xslt: string): LineItemTableContext | null {
+    const table = (start?.closest?.('table') ?? null) as HTMLTableElement | null;
+    if (!table || !tableHasLineRows(table, xslt)) return null;
+    if (isSideBySideCardTable(table)) return null;
+    const tableOrd = ordinalOf(table);
+    const tableTag = tableOrd === null ? null : findLiteralTagByOrdinal(xslt, tableOrd);
+    if (!tableTag || tableTag.name.toLowerCase() !== 'table') return null;
+    // Tablo etiketi for-each içinde olmamalı (tablonun kendisi taşınabilir birim).
+    if (isInLineContext(xslt, tableTag.start)) return null;
+    const cell = start?.closest?.<HTMLTableCellElement>('td[data-xsrc], th[data-xsrc]') ?? null;
+    return { table, cell, tableTag };
+}
+
 /** Özet/alt toplam tablosundaki satır (kalem tablosu değil). */
 export function findSummaryTableContext(start: Element | null, xslt: string): SummaryTableContext | null {
     const cell = start?.closest?.<HTMLTableCellElement>('td[data-xsrc], th[data-xsrc]') ?? null;

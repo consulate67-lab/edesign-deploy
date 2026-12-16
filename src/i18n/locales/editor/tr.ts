@@ -80,7 +80,7 @@ const editor = {
             relative: 'Obje yerini korur, X/Y kadar kaydırılarak gösterilir. Sürükleyerek de kaydırabilirsiniz.',
             static: 'Obje sayfa akışında durur. Önizlemede sürükleyince yerinden kaydırılır (relative); alttaki içerik zıplamaz. Sayfaya serbest sabitlemek için "Sayfada sabit konum" seçin.',
         },
-        flowDragBlocked: 'Bu öğe tablo yapısının parçası; tek başına sürüklenemez. Kart bloğunu (SATICI/SAYIN) veya ↕ Taşı ile taşıyın.',
+        flowDragBlocked: 'Bu öğe tablo yapısının parçası; tek başına sürüklenemez. «Kart bloğunu seç» veya «Kalem tablosunu seç» ile bloğu kaydırın.',
     },
     formula: {
         prefix: 'Önündeki metin',
@@ -565,6 +565,13 @@ const editor = {
         move: 'Kart bloğunu seç',
         moveHint: 'Tüm kart tablosunu seçer; birlikte sürüklemek için bunu kullanın',
         dragHint: 'Bloğu birlikte taşımak için önce bu düğme, sonra sürükleyin. Tek kutu için kutuyu seçip sürükleyin.',
+    },
+    lineTable: {
+        title: 'Kalem tablosu (ürün satırları)',
+        note: 'Ürün / miktar gibi satır alanları her kalemde tekrarlanır; tek hücre taşınamaz. Tüm tabloyu kaydırmak için aşağıdaki düğmeyle seçip sürükleyin.',
+        move: 'Kalem tablosunu seç',
+        moveHint: 'Ürün tablosunu seçer; önizlemede sürükleyerek kaydırın',
+        dragHint: 'Tablo seçiliyken sürükleyin — kalem satırları birlikte kayar, XSLT iskeleti bozulmaz.',
     },
     rows: {
         title: 'Alt toplam / özet satırı',
