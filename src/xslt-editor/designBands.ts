@@ -253,7 +253,15 @@ export function snapshotBandShiftTargets(
 ): BandShiftSnapshot[] {
     const view = root.ownerDocument.defaultView;
     const out: BandShiftSnapshot[] = [];
+    // Column Header / Master kenar?: yaln?z görsel bant — tablo/ak?? kayd?r?lmaz
+    // (relative top kalem tablosunu Detail içine ta??y?p üst üste bindiriyordu).
+    if (opts?.edge === 'columnHeaderEnd' || opts?.edge === 'masterEnd') {
+        return out;
+    }
+
     for (const el of collectElementsBelowBand(root, edgeClientY, maxClientY)) {
+        // Tablo iskeleti ve hücre asla bantla kaymaz.
+        if (el.closest('table')) continue;
         const r = el.getBoundingClientRect();
         el.style.transform = (el.style.transform || '').replace(/translateY\s*\([^)]*\)\s*/gi, '').trim();
         if (!el.style.transform) el.style.removeProperty('transform');
@@ -261,24 +269,53 @@ export function snapshotBandShiftTargets(
         const left = parseFloat(el.style.left || '') || parseFloat(view?.getComputedStyle(el).left || '') || 0;
         out.push({ el, kind: 'absolute', base: top, left, clientTop: r.top });
     }
-
-    // Column Header / Master: kalem tablosu bantla birlikte kays?n (absolute yap?lmaz).
-    if (opts?.edge === 'columnHeaderEnd' || opts?.edge === 'masterEnd') {
-        const table = findLineItemTableOnPage(root, opts.isLineTable);
-        if (table && !out.some((s) => s.el === table || table.contains(s.el))) {
-            const r = table.getBoundingClientRect();
-            if (r.top >= edgeClientY - 0.5 && r.top < maxClientY - 0.5) {
-                const cs = view?.getComputedStyle(table);
-                const top = parseFloat(table.style.top || '') || parseFloat(cs?.top || '') || 0;
-                const left = parseFloat(table.style.left || '') || parseFloat(cs?.left || '') || 0;
-                if (table.style.position !== 'relative' && table.style.position !== 'absolute') {
-                    table.style.position = 'relative';
-                }
-                out.push({ el: table, kind: 'relative', base: top, left, clientTop: r.top });
-            }
-        }
-    }
     return out;
+}
+
+/**
+ * Bant sürüklemenin tabloya yazd??? position:relative + top kal?nt?s?n? temizler.
+ * Ak?? düzenini (Column Header / Detail) geri getirir.
+ */
+export function stripBandRelativeFromFlow(root: ParentNode): number {
+    let n = 0;
+    const sel = 'table, table.lines, table.cards, table.bottom, .bottom, .vat, .words, .content';
+    root.querySelectorAll<HTMLElement>(sel).forEach((el) => {
+        const pos = el.style.position;
+        const top = el.style.top;
+        if ((pos === 'relative' || pos === 'absolute') && top) {
+            el.style.removeProperty('top');
+            el.style.removeProperty('left');
+            el.style.removeProperty('position');
+            n += 1;
+        }
+    });
+    return n;
+}
+
+/** XSLT kayna??ndan tablo/ak?? üzerindeki bant relative top stillerini siler. */
+export function stripBandRelativeFromXslt(xslt: string): string {
+    // class="lines|cards|bottom|vat|words|content" veya <table ... style="...position:relative;top:...">
+    return xslt.replace(
+        /<(table|div|section)\b([^>]*?\bclass\s*=\s*(["'])[^"']*\b(lines|cards|bottom|vat|words|content|banner)\b[^"']*\3)([^>]*)>/gi,
+        (full, tag, before, _q, _cls, after) => {
+            const open = String(before) + String(after);
+            if (!/style\s*=/i.test(open) && !/style\s*=/i.test(full)) return full;
+            return full.replace(/\bstyle\s*=\s*("([^"]*)"|'([^']*)')/i, (sm, _q2, dq, sq) => {
+                const style = dq ?? sq ?? '';
+                if (!/position\s*:\s*relative/i.test(style) && !/position\s*:\s*absolute/i.test(style)) return sm;
+                if (!/\btop\s*:/i.test(style)) return sm;
+                const next = style
+                    .replace(/(?:^|;)\s*position\s*:\s*(relative|absolute)\s*/gi, ';')
+                    .replace(/(?:^|;)\s*top\s*:[^;]*/gi, ';')
+                    .replace(/(?:^|;)\s*left\s*:[^;]*/gi, ';')
+                    .replace(/;;+/g, ';')
+                    .replace(/^\s*;\s*|\s*;\s*$/g, '')
+                    .trim();
+                const quote = dq != null ? '"' : "'";
+                return next ? `style=${quote}${next}${quote}` : '';
+            });
+        },
+    );
 }
 
 export function applyBandShiftDelta(

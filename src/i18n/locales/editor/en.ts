@@ -185,7 +185,7 @@ const editor: typeof tr = {
         detail: 'Detail',
         footer: 'Page footer',
         toggle: 'Sections',
-        toggleHint: 'FastReport sections. Drag the boundary lines to resize band heights; invoice content stays put.',
+        toggleHint: 'FastReport sections. Column Header / Master edges are visual only (table stays put). Page-end edge moves free absolute objects.',
         catalogHint: 'Page Header = QR/barcode; Column Header = column titles; Detail = rows. Each edge only shifts objects in the band below it (Column Header does not pull page-end totals). Dashed box is the A4 boundary.',
         pilotCatalogHint: 'Pilot (Store Sales): fields grouped by Page Header · Master · Column Header · Detail · Page footer. Drag freely; band updates on drop. Band membership is editor-only.',
         shifted: '{{count}} object(s) shifted with the band.',

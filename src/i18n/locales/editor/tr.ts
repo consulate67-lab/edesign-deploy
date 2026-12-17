@@ -183,7 +183,7 @@ const editor = {
         detail: 'Detail',
         footer: 'Sayfa sonu',
         toggle: 'Bölümler',
-        toggleHint: 'FastReport bölümleri. Sınır çizgilerini sürükleyerek alan yüksekliklerini ayarlayın; fatura içeriği kaymaz.',
+        toggleHint: 'FastReport bölümleri. Column Header / Master çizgisi yalnız görseldir (tablo kaymaz). Sayfa sonu çizgisi serbest absolute objeleri kaydırır.',
         catalogHint: 'Page Header = QR/barkod; Column Header = kolon başlığı; Detail = satırlar. Her sınır yalnız kendi alt bandındaki objeleri kaydırır (Column Header sayfa sonu toplamlarını çekmez). Kesikli kutu A4 sınırıdır.',
         pilotCatalogHint: 'Pilot (Mağaza Satış): alanlar Page Header · Master · Column Header · Detail · Sayfa sonu gruplarında. Obje serbest sürüklenir; bırakınca bant güncellenir. Bant üyeliği yalnız editörde tutulur.',
         shifted: '{{count}} obje bantla birlikte kaydırıldı.',

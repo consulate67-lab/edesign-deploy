@@ -106,6 +106,8 @@ import {
     isDesignBandDragging,
     loadBandLayout,
     saveBandLayout,
+    stripBandRelativeFromFlow,
+    stripBandRelativeFromXslt,
     stripBandTranslateYFromXslt, stripBrokenBandTransforms,
     syncDesignBandOverlay,
     type BandShiftSnapshot,
@@ -114,7 +116,6 @@ import {
 import {
     assignPreviewBands,
     catalogBandOf,
-    clampAbsoluteObjectsIntoBands,
     groupCatalogByBand,
     inferPilotBandLayout,
     isBandPilotDesign,
@@ -2313,7 +2314,7 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
                 }
                 // Kendi yüklenen XSLT: resmi GİB senkronu / bant kayma artıkları yok
                 if (customUpload) {
-                    userXslt = stripBandTranslateYFromXslt(userXslt);
+                    userXslt = stripBandRelativeFromXslt(stripBandTranslateYFromXslt(userXslt));
                     if (!cancelled) load(userXslt);
                     return;
                 }
@@ -4722,44 +4723,31 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
         }
 
         flushSourceEdits();
-        let next = stripBandTranslateYFromXslt(xsltContentRef.current);
+        let next = stripBandRelativeFromXslt(stripBandTranslateYFromXslt(xsltContentRef.current));
         let moved = 0;
         for (const s of movedSnaps) {
-            const loc = locatorOfBandEl(s.el);
-            if (!loc) continue;
-            if (s.kind === 'margin') {
-                const mt = formatLength(parseFloat(s.el.style.marginTop) || s.base, 'px');
-                s.el.style.marginTop = mt;
-                const tag = resolveSourceTag(next, loc);
-                if (!tag) continue;
-                next = setTagStyleProperty(next, tag, 'margin-top', mt);
-                moved += 1;
+            // Tablo / relative akış asla XSLT’ye bant kayması olarak yazılmaz.
+            if (s.kind === 'relative' || s.kind === 'margin' || s.el.closest('table')) {
+                if (s.el.style.position === 'relative' || s.el.style.position === 'absolute') {
+                    s.el.style.removeProperty('top');
+                    s.el.style.removeProperty('left');
+                    s.el.style.removeProperty('position');
+                }
                 continue;
             }
+            const loc = locatorOfBandEl(s.el);
+            if (!loc) continue;
             const left = formatLength(parseFloat(s.el.style.left) || s.left, 'px');
             const top = formatLength(parseFloat(s.el.style.top) || s.base, 'px');
-            const pos = s.kind === 'relative' ? 'relative' : 'absolute';
-            if (s.kind === 'relative') {
-                if (s.el.style.position !== 'relative' && s.el.style.position !== 'absolute') {
-                    s.el.style.position = 'relative';
-                }
-                s.el.style.top = top;
-                for (const [prop, v] of [['position', pos], ['top', top]] as const) {
-                    const tag = resolveSourceTag(next, loc);
-                    if (!tag) break;
-                    next = setTagStyleProperty(next, tag, prop, v);
-                }
-            } else {
-                if (s.el.style.position !== 'absolute' && s.el.style.position !== 'fixed') {
-                    s.el.style.position = 'absolute';
-                }
-                s.el.style.left = left;
-                s.el.style.top = top;
-                for (const [prop, v] of [['position', 'absolute'], ['left', left], ['top', top]] as const) {
-                    const tag = resolveSourceTag(next, loc);
-                    if (!tag) break;
-                    next = setTagStyleProperty(next, tag, prop, v);
-                }
+            if (s.el.style.position !== 'absolute' && s.el.style.position !== 'fixed') {
+                s.el.style.position = 'absolute';
+            }
+            s.el.style.left = left;
+            s.el.style.top = top;
+            for (const [prop, v] of [['position', 'absolute'], ['left', left], ['top', top]] as const) {
+                const tag = resolveSourceTag(next, loc);
+                if (!tag) break;
+                next = setTagStyleProperty(next, tag, prop, v);
             }
             moved += 1;
         }
@@ -4792,8 +4780,9 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
             bandLayoutRef.current = layout;
         }
         if (bandPilotRef.current) {
+            // Önceki bant sürüklemenin tabloya yazdığı relative top kalıntısını temizle.
+            stripBandRelativeFromFlow(page);
             assignPreviewBands(page, layout);
-            clampAbsoluteObjectsIntoBands(page, layout, clientScale);
         }
         syncA4PageGuide(page, true);
         syncDesignBandOverlay(
@@ -4909,8 +4898,10 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
             // Eski bant translateY + kaçmış absolute’leri TEK XSLT yazımında düzelt
             // (her objede setXsltContent → yeniden çizim üst üste binmeye yol açıyordu).
             {
-                const nDom = stripBrokenBandTransforms(doc);
-                let next = stripBandTranslateYFromXslt(xsltContentRef.current);
+                const page = pageRootOf(doc) || doc.body;
+                const nRel = stripBandRelativeFromFlow(page);
+                const nDom = stripBrokenBandTransforms(doc) + nRel;
+                let next = stripBandRelativeFromXslt(stripBandTranslateYFromXslt(xsltContentRef.current));
                 const writePos = (el: HTMLElement, id: string, left: string, top: string) => {
                     const loc: PreviewLocator = { kind: 'obj', id };
                     for (const [prop, v] of [['position', 'absolute'], ['left', left], ['top', top]] as const) {
