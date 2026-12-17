@@ -1,5 +1,5 @@
 /**
- * Bant pilotu — yalnız Mağaza Satış e-Arşiv (perakende-magaza-arsiv) denemesi.
+ * FastReport bant üyeliği — tüm hazır ve manuel XSLT tasarımları.
  * Bant üyeliği editör önizlemesinde kalır (XSLT’ye yazılmaz).
  * Katalog grupları + varsayılan ekleme konumu + Y’ye göre bant ataması.
  */
@@ -7,10 +7,12 @@ import { isLineField, type CatalogField } from './fieldCatalog';
 import {
     BAND_ORDER,
     clampBandLayout,
+    findLineItemTableOnPage,
     type DesignBandId,
     type DesignBandLayout,
 } from './designBands';
 
+/** @deprecated Artık tüm tasarımlarda bantlar açık; geriye dönük uyumluluk. */
 export const BAND_PILOT_TEMPLATE_ID = 'perakende-magaza-arsiv';
 
 /** Önizleme DOM’unda bant işareti (teslim/XSLT’ye yazılmaz). */
@@ -22,16 +24,14 @@ const FOOTER_PATH_RE =
 const FOOTER_CATEGORY_RE =
     /^(Tutarlar|Vergiler|Vergi Türleri|Ödeme|Döviz\s*\/\s*Kur|Kesintiler|Totals|Taxes|Payment|Currency)/i;
 
-/** Bu pilot yalnızca eklenen önizlemedeki Mağaza Satış e-Arşiv tasarımında açılır. */
+/**
+ * Bant özellikleri tüm hazır ve manuel XSLT’lerde açıktır.
+ * (Eski pilot kapısı; imza korunsun diye bırakıldı.)
+ */
 export function isBandPilotDesign(docName?: string | null, xslt?: string | null): boolean {
-    const n = (docName || '').toLocaleLowerCase('tr-TR');
-    if (/ma[gğ]aza\s*sat[ıi][şs]/.test(n) && /e-?\s*ar[şs]iv|arsiv/.test(n)) return true;
-    if (/perakende-magaza-arsiv/i.test(n)) return true;
-    const x = xslt || '';
-    if (/Perakende Mağaza e-Arşiv|perakende-magaza-arsiv/i.test(x) && /class=["']banner["']/.test(x) && /class=["']lines["']/.test(x)) {
-        return true;
-    }
-    return false;
+    void docName;
+    void xslt;
+    return true;
 }
 
 /** Katalog alanını FastReport bandına yerleştirir (sol panel). */
@@ -68,11 +68,17 @@ export function bandSpan(layout: DesignBandLayout, id: DesignBandId): { top: num
     }
 }
 
-/** Mağaza Satış şablonuna özel bant çıkarımı (.banner / .cards / .lines / .bottom). */
+/**
+ * Sınıf tabanlı şablonlar (.banner / .cards / .lines / .bottom) için bant çıkarımı.
+ * Yoksa null → çağıran taraf geometric inferBandLayoutFromPage kullanır.
+ */
 export function inferPilotBandLayout(page: HTMLElement): DesignBandLayout | null {
     const banner = page.querySelector('.banner') as HTMLElement | null;
-    const lines = page.querySelector('table.lines') as HTMLTableElement | null;
-    if (!banner || !lines) return null;
+    const lines = (
+        page.querySelector('table.lines') as HTMLTableElement | null
+    ) ?? findLineItemTableOnPage(page);
+    if (!banner && !lines) return null;
+    if (!lines) return null;
 
     const pageR = page.getBoundingClientRect();
     const pageH = pageR.height;
@@ -81,11 +87,24 @@ export function inferPilotBandLayout(page: HTMLElement): DesignBandLayout | null
 
     const campaign = page.querySelector('.campaign') as HTMLElement | null;
     const cards = page.querySelector('table.cards') as HTMLElement | null;
-    const bottom = page.querySelector('.bottom') as HTMLElement | null;
+    const bottom = page.querySelector('.bottom, .totals, .grand, .footer, .vat, .words') as HTMLElement | null;
     const footer = page.querySelector('.footer') as HTMLElement | null;
 
-    const bannerBottom = banner.getBoundingClientRect().bottom;
-    const pageHeaderEnd = ratio(campaign ? campaign.getBoundingClientRect().bottom : bannerBottom);
+    let pageHeaderEnd: number;
+    if (banner) {
+        const bannerBottom = banner.getBoundingClientRect().bottom;
+        pageHeaderEnd = ratio(campaign ? campaign.getBoundingClientRect().bottom : bannerBottom);
+    } else {
+        // Manuel / GİB şablon: üstteki logo/QR bloğu yoksa hafif üst dilim
+        pageHeaderEnd = DEFAULT_PAGE_HEADER_FALLBACK;
+        const topImg = page.querySelector('img, canvas, svg, [data-obj-kind="karekod"], [data-obj-kind="barcode"]') as HTMLElement | null;
+        if (topImg) {
+            const r = topImg.getBoundingClientRect();
+            if (r.top < pageR.top + pageH * 0.35) {
+                pageHeaderEnd = Math.max(pageHeaderEnd, ratio(r.bottom + 4));
+            }
+        }
+    }
 
     const colRow = Array.from(lines.rows).find((tr) => {
         if (tr.querySelector('th')) return true;
@@ -118,11 +137,17 @@ export function inferPilotBandLayout(page: HTMLElement): DesignBandLayout | null
     });
 }
 
+const DEFAULT_PAGE_HEADER_FALLBACK = 0.12;
+
 /**
  * Önizlemede objelere bant ata (yalnız DOM attribute).
- * kind/heuristik + Y konumu.
+ * kind/heuristik + Y konumu — hazır ve manuel XSLT.
  */
-export function assignPreviewBands(page: HTMLElement, layout: DesignBandLayout): number {
+export function assignPreviewBands(
+    page: HTMLElement,
+    layout: DesignBandLayout,
+    isLineTable?: (table: HTMLTableElement) => boolean,
+): number {
     const pageR = page.getBoundingClientRect();
     const pageH = pageR.height || 1;
     let n = 0;
@@ -133,10 +158,19 @@ export function assignPreviewBands(page: HTMLElement, layout: DesignBandLayout):
         }
     };
 
+    const lineTable = findLineItemTableOnPage(page, isLineTable);
+
     page.querySelectorAll<HTMLElement>('[data-xslt-obj]').forEach((el) => {
         const kind = el.getAttribute('data-obj-kind') || '';
         if (kind === 'karekod' || kind === 'barcode') {
             mark(el, 'pageHeader');
+            return;
+        }
+        if (lineTable && lineTable.contains(el)) {
+            const th = el.closest('th');
+            const tr = el.closest('tr');
+            const isHead = !!th || (!!tr && tr === lineTable.rows[0]);
+            mark(el, isHead ? 'columnHeader' : 'detail');
             return;
         }
         if (el.closest('table.lines')) {
@@ -144,15 +178,15 @@ export function assignPreviewBands(page: HTMLElement, layout: DesignBandLayout):
             mark(el, th ? 'columnHeader' : 'detail');
             return;
         }
-        if (el.closest('.banner, .qr-tile')) {
+        if (el.closest('.banner, .qr-tile, .header')) {
             mark(el, 'pageHeader');
             return;
         }
-        if (el.closest('.bottom, .totals, .grand, .footer, .vat')) {
+        if (el.closest('.bottom, .totals, .grand, .footer, .vat, .words')) {
             mark(el, 'footer');
             return;
         }
-        if (el.closest('.cards, .campaign, .content')) {
+        if (el.closest('.cards, .campaign, .content, .party, .seller, .buyer')) {
             mark(el, 'master');
             return;
         }
@@ -165,13 +199,14 @@ export function assignPreviewBands(page: HTMLElement, layout: DesignBandLayout):
     if (banner) mark(banner, 'pageHeader');
     const cards = page.querySelector('table.cards') as HTMLElement | null;
     if (cards) mark(cards, 'master');
-    const lines = page.querySelector('table.lines') as HTMLTableElement | null;
-    if (lines) {
-        mark(lines, 'detail');
-        const head = lines.querySelector('tr');
+    if (lineTable) {
+        mark(lineTable, 'detail');
+        const head = Array.from(lineTable.rows).find((tr) => !!tr.querySelector('th'))
+            ?? lineTable.rows[0]
+            ?? null;
         if (head) mark(head as HTMLElement, 'columnHeader');
     }
-    const bottom = page.querySelector('.bottom') as HTMLElement | null;
+    const bottom = page.querySelector('.bottom, .totals, .grand') as HTMLElement | null;
     if (bottom) mark(bottom, 'footer');
 
     return n;
@@ -188,7 +223,6 @@ export function updateElementBandFromY(el: HTMLElement, page: HTMLElement, layou
 
 /**
  * Kataloğdan eklerken varsayılan absolute konum (sayfa px, bant ortası-üstü).
- * 2C: dizayna özel başlangıç yeri.
  */
 export function defaultAbsoluteInBand(
     page: HTMLElement,
@@ -200,7 +234,6 @@ export function defaultAbsoluteInBand(
     const span = bandSpan(layout, band);
     const y = pageR.height * (span.top + (span.bottom - span.top) * 0.12);
     const x = Math.max(24, pageR.width * 0.08);
-    // Aynı banda üst üste binmesin diye mevcut absolute’lara göre kaydır
     let top = y;
     const occupied = Array.from(page.querySelectorAll<HTMLElement>('[data-xslt-obj]'))
         .filter((el) => el.getAttribute(PREVIEW_BAND_ATTR) === band && (el.style.position === 'absolute' || el.style.position === 'fixed'))
@@ -228,9 +261,8 @@ export function groupCatalogByBand<T extends { f: CatalogField }>(
 }
 
 /**
- * Absolute objeleri atanmış bandın dikey aralığına oturt (2C — yükleme varsayılanı).
- * Akış (static) içeriğe dokunulmaz. Yalnız stil top güncellenir; XSLT’ye yazım
- * çağıran tarafta persist ile yapılır.
+ * Absolute objeleri atanmış bandın dikey aralığına oturt.
+ * Akış (static) içeriğe dokunulmaz.
  */
 export function clampAbsoluteObjectsIntoBands(
     page: HTMLElement,

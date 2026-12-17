@@ -356,7 +356,7 @@ const BAND_COLORS: Record<DesignBandId, { bg: string; accent: string }> = {
 const looksLikeProductHeader = (tr: HTMLTableRowElement) => {
     if (tr.querySelector('th')) return true;
     const tip = (tr.textContent || '').replace(/\s+/g, ' ');
-    const hits = [/ï¿½rï¿½n|urun|item/i, /miktar|qty/i, /kdv|vat/i, /tutar|amount/i]
+    const hits = [/ürün|urun|item|mal\s*hizmet/i, /miktar|qty|quantity/i, /kdv|vat|tax/i, /tutar|amount|price/i]
         .filter((re) => re.test(tip)).length;
     return hits >= 2;
 };

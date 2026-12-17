@@ -118,7 +118,6 @@ import {
     catalogBandOf,
     groupCatalogByBand,
     inferPilotBandLayout,
-    isBandPilotDesign,
     updateElementBandFromY,
 } from './bandPilot';
 import { tableHasLineRows } from './utils/tableRows';
@@ -2830,28 +2829,14 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
         const names = xsltLocalNameSet(xsltContent);
         return catalog.map(f => ({ f, inXslt: detectInXslt(names, xsltContent, f), value: evaluateField(xmlDoc, f) }));
     }, [catalog, xsltContent, xmlDoc]);
-    /** Pilot: yalnız Mağaza Satış e-Arşiv — bant katalog + önizleme üyeliği. */
-    const bandPilot = useMemo(
-        () => isBandPilotDesign(docTitle, xsltContent),
-        [docTitle, xsltContent],
-    );
-    const bandPilotRef = useRef(bandPilot);
-    bandPilotRef.current = bandPilot;
-
+    /** Tüm hazır + manuel XSLT: bant katalog grupları + önizleme üyeliği. */
     const filteredCatalog = useMemo(() => {
         const q = xsltSearch.trim().toLocaleLowerCase(locale);
         const filtered = catalogStatus.filter((s) => (
             !q || `${s.f.label} ${s.f.category} ${s.f.path}`.toLocaleLowerCase(locale).includes(q)
         ));
-        if (bandPilot) {
-            return groupCatalogByBand(filtered).map((g) => [g.band, g.items] as const);
-        }
-        const groups = new Map<string, typeof catalogStatus>();
-        for (const s of filtered) {
-            groups.set(s.f.category, [...(groups.get(s.f.category) ?? []), s]);
-        }
-        return [...groups] as [string, typeof catalogStatus][];
-    }, [catalogStatus, xsltSearch, locale, bandPilot]);
+        return groupCatalogByBand(filtered).map((g) => [g.band, g.items] as const);
+    }, [catalogStatus, xsltSearch, locale]);
     const [catalogOpen, setCatalogOpen] = useState<Record<string, boolean>>({});
     // Kendi XSLT’de bantlar açık kalır; yükseklikler sürüklenerek ayarlanır.
     const [bandsVisible, setBandsVisible] = useState(true);
@@ -4774,16 +4759,14 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
         // Sürükleme veya kullanıcı ayarı varken otomatik çıkarım yapma.
         if (!bandAdjustedRef.current && !isDesignBandDragging()) {
             const xslt = xsltContentRef.current;
-            const pilotLayout = bandPilotRef.current ? inferPilotBandLayout(page) : null;
-            layout = pilotLayout
-                ?? inferBandLayoutFromPage(page, (table) => tableHasLineRows(table, xslt));
+            const isLine = (table: HTMLTableElement) => tableHasLineRows(table, xslt);
+            layout = inferPilotBandLayout(page)
+                ?? inferBandLayoutFromPage(page, isLine);
             bandLayoutRef.current = layout;
         }
-        if (bandPilotRef.current) {
-            // Önceki bant sürüklemenin tabloya yazdığı relative top kalıntısını temizle.
-            stripBandRelativeFromFlow(page);
-            assignPreviewBands(page, layout);
-        }
+        // Önceki bant sürüklemenin tabloya yazdığı relative top kalıntısını temizle.
+        stripBandRelativeFromFlow(page);
+        assignPreviewBands(page, layout, (table) => tableHasLineRows(table, xsltContentRef.current));
         syncA4PageGuide(page, true);
         syncDesignBandOverlay(
             page,
@@ -5275,8 +5258,8 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
                 c.el.removeAttribute('data-xslt-dragging');
                 movedEls.push(c.el);
             }
-            // Pilot: bırakılan Y konumuna göre bant üyeliğini güncelle (XSLT’ye yazılmaz).
-            if (bandPilotRef.current) {
+            // Bırakılan Y konumuna göre bant üyeliğini güncelle (XSLT’ye yazılmaz).
+            {
                 const page = pageRootOf(doc) || doc.body;
                 if (page) {
                     for (const el of movedEls) updateElementBandFromY(el, page, bandLayoutRef.current);
@@ -6276,11 +6259,11 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
                                     : <>✓ {t('editor.catalog.used')} · <b style={{ color: '#0284c7' }}>+</b> {t('editor.catalog.help')}</>}
                             </div>
                             <div style={{ fontSize: '9px', color: '#64748b', margin: '0 2px 8px', lineHeight: 1.35 }}>
-                                {bandPilot ? t('editor.bands.pilotCatalogHint') : t('editor.bands.catalogHint')}
+                                {t('editor.bands.catalogHint')}
                             </div>
                             {filteredCatalog.map(([category, items]) => {
-                                const open = catalogOpen[category] ?? (bandPilot ? category === 'master' || category === 'detail' || !!xsltSearch.trim() : !!xsltSearch.trim());
-                                const bandTitle = bandPilot && (category in bandLabels())
+                                const open = catalogOpen[category] ?? (category === 'master' || category === 'detail' || !!xsltSearch.trim());
+                                const bandTitle = (category in bandLabels())
                                     ? bandLabels()[category as DesignBandId]
                                     : category;
                                 return (
@@ -6290,8 +6273,8 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
                                             onClick={() => setCatalogOpen(prev => ({ ...prev, [category]: !open }))}
                                             style={{
                                                 width: '100%', display: 'flex', alignItems: 'center', gap: '6px', padding: '5px 8px',
-                                                background: bandPilot ? 'rgba(14, 165, 233, 0.10)' : '#eef2ff',
-                                                border: bandPilot ? '1px solid rgba(56, 189, 248, 0.35)' : '1px solid #dbe1f7',
+                                                background: 'rgba(14, 165, 233, 0.10)',
+                                                border: '1px solid rgba(56, 189, 248, 0.35)',
                                                 borderRadius: '4px',
                                                 color: '#334155', fontSize: '11px', fontWeight: 600, cursor: 'pointer', textAlign: 'left',
                                             }}
@@ -6316,7 +6299,7 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
                                                 setPlacing({
                                                     key: f.key,
                                                     label: f.label,
-                                                    preferredBand: bandPilot ? catalogBandOf(f) : undefined,
+                                                    preferredBand: catalogBandOf(f),
                                                 });
                                             };
                                             return (
