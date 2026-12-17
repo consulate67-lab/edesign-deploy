@@ -4705,17 +4705,39 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
         for (const s of movedSnaps) {
             const loc = locatorOfBandEl(s.el);
             if (!loc) continue;
+            if (s.kind === 'margin') {
+                const mt = formatLength(parseFloat(s.el.style.marginTop) || s.base, 'px');
+                s.el.style.marginTop = mt;
+                const tag = resolveSourceTag(next, loc);
+                if (!tag) continue;
+                next = setTagStyleProperty(next, tag, 'margin-top', mt);
+                moved += 1;
+                continue;
+            }
             const left = formatLength(parseFloat(s.el.style.left) || s.left, 'px');
             const top = formatLength(parseFloat(s.el.style.top) || s.base, 'px');
-            if (s.el.style.position !== 'absolute' && s.el.style.position !== 'fixed') {
-                s.el.style.position = 'absolute';
-            }
-            s.el.style.left = left;
-            s.el.style.top = top;
-            for (const [prop, v] of [['position', 'absolute'], ['left', left], ['top', top]] as const) {
-                const tag = resolveSourceTag(next, loc);
-                if (!tag) break;
-                next = setTagStyleProperty(next, tag, prop, v);
+            const pos = s.kind === 'relative' ? 'relative' : 'absolute';
+            if (s.kind === 'relative') {
+                if (s.el.style.position !== 'relative' && s.el.style.position !== 'absolute') {
+                    s.el.style.position = 'relative';
+                }
+                s.el.style.top = top;
+                for (const [prop, v] of [['position', pos], ['top', top]] as const) {
+                    const tag = resolveSourceTag(next, loc);
+                    if (!tag) break;
+                    next = setTagStyleProperty(next, tag, prop, v);
+                }
+            } else {
+                if (s.el.style.position !== 'absolute' && s.el.style.position !== 'fixed') {
+                    s.el.style.position = 'absolute';
+                }
+                s.el.style.left = left;
+                s.el.style.top = top;
+                for (const [prop, v] of [['position', 'absolute'], ['left', left], ['top', top]] as const) {
+                    const tag = resolveSourceTag(next, loc);
+                    if (!tag) break;
+                    next = setTagStyleProperty(next, tag, prop, v);
+                }
             }
             moved += 1;
         }
@@ -4756,6 +4778,7 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
                 setLayoutLive: (next) => { bandLayoutRef.current = next; },
                 onDragEnd: commitBandShift,
                 scaleOf: clientScale,
+                isLineTable: (table) => tableHasLineRows(table, xsltContentRef.current),
             },
         );
     }, [bandLabels, commitBandShift]);

@@ -125,13 +125,15 @@ export type BandOverlayHandlers = {
     /** Sürükleme bitince oranlar + kayan objeler (XSLT’ye yaz?l?r). */
     onDragEnd: (layout: DesignBandLayout, snaps: BandShiftSnapshot[]) => void;
     scaleOf: (el: HTMLElement) => number;
+    /** Kalem tablosunu tan?mak için (Column Header / Master kayd?rmas?). */
+    isLineTable?: (table: HTMLTableElement) => boolean;
 };
 
 export const BAND_OVERLAY_ID = '__xslt-design-bands';
 
 export type BandShiftSnapshot = {
     el: HTMLElement;
-    kind: 'absolute' | 'margin';
+    kind: 'absolute' | 'margin' | 'relative';
     base: number;
     left: number;
     clientTop: number;
@@ -184,7 +186,33 @@ export function stripBandTranslateYFromXslt(xslt: string): string {
     });
 }
 
-export function collectElementsBelowBand(root: HTMLElement, edgeClientY: number): HTMLElement[] {
+/** Sürüklenen kenar?n kayd?raca?? Y aral??? (sonraki bant?n d???na ta?mas?n). */
+export function shiftRangeForEdge(
+    layout: DesignBandLayout,
+    edge: BandEdge,
+    pageTop: number,
+    pageH: number,
+): { minY: number; maxY: number } {
+    const y = (ratio: number) => pageTop + ratio * pageH;
+    const cur = clampBandLayout(layout);
+    switch (edge) {
+        case 'pageHeaderEnd':
+            return { minY: y(cur.pageHeaderEnd), maxY: Number.POSITIVE_INFINITY };
+        case 'masterEnd':
+            return { minY: y(cur.masterEnd), maxY: Number.POSITIVE_INFINITY };
+        case 'columnHeaderEnd':
+            // Yaln?z Detail — Sayfa sonu toplamlar?n? Column Header çekmesin.
+            return { minY: y(cur.columnHeaderEnd), maxY: y(cur.detailEnd) };
+        case 'detailEnd':
+            return { minY: y(cur.detailEnd), maxY: Number.POSITIVE_INFINITY };
+    }
+}
+
+export function collectElementsBelowBand(
+    root: HTMLElement,
+    edgeClientY: number,
+    maxClientY: number = Number.POSITIVE_INFINITY,
+): HTMLElement[] {
     const view = root.ownerDocument.defaultView;
     const found: HTMLElement[] = [];
 
@@ -198,6 +226,7 @@ export function collectElementsBelowBand(root: HTMLElement, edgeClientY: number)
         const r = el.getBoundingClientRect();
         if (r.width < 1 || r.height < 1) return;
         if (r.top < edgeClientY - 0.5) return;
+        if (Number.isFinite(maxClientY) && r.top >= maxClientY - 0.5) return;
 
         const pos = el.style.position || view?.getComputedStyle(el).position || '';
         if (pos === 'absolute' || pos === 'fixed') found.push(el);
@@ -213,16 +242,41 @@ export function collectElementsBelowBand(root: HTMLElement, edgeClientY: number)
     return uniq.filter((el) => !uniq.some((o) => o !== el && o.contains(el)));
 }
 
-export function snapshotBandShiftTargets(root: HTMLElement, edgeClientY: number): BandShiftSnapshot[] {
+export function snapshotBandShiftTargets(
+    root: HTMLElement,
+    edgeClientY: number,
+    maxClientY: number = Number.POSITIVE_INFINITY,
+    opts?: {
+        edge?: BandEdge;
+        isLineTable?: (table: HTMLTableElement) => boolean;
+    },
+): BandShiftSnapshot[] {
     const view = root.ownerDocument.defaultView;
     const out: BandShiftSnapshot[] = [];
-    for (const el of collectElementsBelowBand(root, edgeClientY)) {
+    for (const el of collectElementsBelowBand(root, edgeClientY, maxClientY)) {
         const r = el.getBoundingClientRect();
         el.style.transform = (el.style.transform || '').replace(/translateY\s*\([^)]*\)\s*/gi, '').trim();
         if (!el.style.transform) el.style.removeProperty('transform');
         const top = parseFloat(el.style.top || '') || parseFloat(view?.getComputedStyle(el).top || '') || 0;
         const left = parseFloat(el.style.left || '') || parseFloat(view?.getComputedStyle(el).left || '') || 0;
         out.push({ el, kind: 'absolute', base: top, left, clientTop: r.top });
+    }
+
+    // Column Header / Master: kalem tablosu bantla birlikte kays?n (absolute yap?lmaz).
+    if (opts?.edge === 'columnHeaderEnd' || opts?.edge === 'masterEnd') {
+        const table = findLineItemTableOnPage(root, opts.isLineTable);
+        if (table && !out.some((s) => s.el === table || table.contains(s.el))) {
+            const r = table.getBoundingClientRect();
+            if (r.top >= edgeClientY - 0.5 && r.top < maxClientY - 0.5) {
+                const cs = view?.getComputedStyle(table);
+                const top = parseFloat(table.style.top || '') || parseFloat(cs?.top || '') || 0;
+                const left = parseFloat(table.style.left || '') || parseFloat(cs?.left || '') || 0;
+                if (table.style.position !== 'relative' && table.style.position !== 'absolute') {
+                    table.style.position = 'relative';
+                }
+                out.push({ el: table, kind: 'relative', base: top, left, clientTop: r.top });
+            }
+        }
     }
     return out;
 }
@@ -235,6 +289,17 @@ export function applyBandShiftDelta(
     for (const s of snaps) {
         const scale = scaleOf(s.el) || 1;
         const next = s.base + deltaClientPx / scale;
+        if (s.kind === 'margin') {
+            s.el.style.marginTop = `${next}px`;
+            continue;
+        }
+        if (s.kind === 'relative') {
+            if (s.el.style.position !== 'relative' && s.el.style.position !== 'absolute') {
+                s.el.style.position = 'relative';
+            }
+            s.el.style.top = `${next}px`;
+            continue;
+        }
         if (s.el.style.position !== 'absolute' && s.el.style.position !== 'fixed') {
             s.el.style.position = 'absolute';
             s.el.style.left = `${s.left}px`;
@@ -674,11 +739,13 @@ export function syncDesignBandOverlay(
                 if (pr.height <= 0) return;
                 ev.preventDefault();
                 ev.stopPropagation();
-                const startRatio = clampBandLayout(boundHandlers.getLayout())[edge];
-                const edgeY = pr.top + startRatio * pr.height;
-                let snaps = snapshotBandShiftTargets(page, edgeY);
+                const startLayout = clampBandLayout(boundHandlers.getLayout());
+                const startRatio = startLayout[edge];
+                const { minY, maxY } = shiftRangeForEdge(startLayout, edge, pr.top, pr.height);
+                const snapOpts = { edge, isLineTable: boundHandlers.isLineTable };
+                let snaps = snapshotBandShiftTargets(page, minY, maxY, snapOpts);
                 if (!snaps.length && page !== doc.body) {
-                    snaps = snapshotBandShiftTargets(doc.body, edgeY);
+                    snaps = snapshotBandShiftTargets(doc.body, minY, maxY, snapOpts);
                 }
                 activeDrag = {
                     edge,
