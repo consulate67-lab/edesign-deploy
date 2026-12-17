@@ -190,6 +190,7 @@ const editor: typeof tr = {
         shifted: 'बैंड के साथ {{count}} ऑब्जेक्ट स्थानांतरित।',
         noneBelow: 'No objects below the divider to shift.',
         rowHeightSynced: 'Detail band → line-item row height updated.',
+        heightAdjusted: 'Band height updated.',
         cleanedTransforms: 'Broken band-shift transforms were cleaned.',
     },
     preview: {

@@ -102,6 +102,10 @@ import { buildCatalog } from './catalogI18n';
 import {
     DEFAULT_BAND_LAYOUT,
     inferBandLayoutFromPage,
+    isBandLayoutAdjusted,
+    isDesignBandDragging,
+    loadBandLayout,
+    saveBandLayout,
     stripBandTranslateYFromXslt, stripBrokenBandTransforms,
     syncDesignBandOverlay,
     type DesignBandId, type DesignBandLayout,
@@ -2801,14 +2805,25 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
         return [...groups];
     }, [catalogStatus, xsltSearch, locale]);
     const [catalogOpen, setCatalogOpen] = useState<Record<string, boolean>>({});
-    // Kendi XSLT’de bantlar açık kalır; konum ayrı anahtarda (eski şablon bandı sızmasın)
+    // Kendi XSLT’de bantlar açık kalır; yükseklikler sürüklenerek ayarlanır.
     const [bandsVisible, setBandsVisible] = useState(true);
     const bandsVisibleRef = useRef(bandsVisible);
     bandsVisibleRef.current = bandsVisible;
-    // Sabit FastReport oranları — eski sürüklenen kılavuz kayıtları yok sayılır.
-    const [bandLayout] = useState<DesignBandLayout>(() => ({ ...DEFAULT_BAND_LAYOUT }));
+    const bandStorageId = customUpload
+        ? 'custom-upload'
+        : (initialDesignId ?? (galleryId != null ? `g-${galleryId}` : 'draft'));
+    const [bandLayout, setBandLayout] = useState<DesignBandLayout>(() => (
+        isBandLayoutAdjusted(bandStorageId) ? loadBandLayout(bandStorageId) : { ...DEFAULT_BAND_LAYOUT }
+    ));
     const bandLayoutRef = useRef(bandLayout);
-    bandLayoutRef.current = bandLayout;
+    // Sürükleme sırasında canlı oranları ezme.
+    if (!isDesignBandDragging()) bandLayoutRef.current = bandLayout;
+    const bandAdjustedRef = useRef(isBandLayoutAdjusted(bandStorageId));
+    useEffect(() => {
+        const adjusted = isBandLayoutAdjusted(bandStorageId);
+        bandAdjustedRef.current = adjusted;
+        setBandLayout(adjusted ? loadBandLayout(bandStorageId) : { ...DEFAULT_BAND_LAYOUT });
+    }, [bandStorageId]);
 
     /**
      * Monaco editor'a snippet yapıştır.
@@ -4607,23 +4622,40 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
 
     persistLiveLayoutToXsltRef.current = persistLiveLayoutToXslt;
 
+    const commitBandResize = useCallback((layout: DesignBandLayout) => {
+        bandAdjustedRef.current = true;
+        bandLayoutRef.current = layout;
+        saveBandLayout(layout, bandStorageId, true);
+        setBandLayout(layout);
+        setSaveMessage(i18n.t('editor.bands.heightAdjusted'));
+    }, [bandStorageId]);
+
     const refreshBandOverlay = useCallback(() => {
         const doc = iframeRef.current?.contentDocument;
         if (!doc?.body) return;
         const page = pageRootOf(doc) || doc.body;
-        // A4 rehberi her zaman; FastReport bölümleri (Master/Detail/Sayfa sonu) ayrı aç/kapa.
-        // Detail = kalem (satır) tablosunun olduğu yer — otomatik hizalanır.
-        const xslt = xsltContentRef.current;
-        const inferred = inferBandLayoutFromPage(page, (table) => tableHasLineRows(table, xslt));
-        bandLayoutRef.current = inferred;
+        // Kullanıcı ayarlamadıysa QR / kolon başlığı / satıra göre otomatik hizala.
+        // Ayarladıysa sürüklenen oranları koru (içerik ezilmez).
+        let layout = bandLayoutRef.current;
+        // Sürükleme veya kullanıcı ayarı varken otomatik çıkarım yapma.
+        if (!bandAdjustedRef.current && !isDesignBandDragging()) {
+            const xslt = xsltContentRef.current;
+            layout = inferBandLayoutFromPage(page, (table) => tableHasLineRows(table, xslt));
+            bandLayoutRef.current = layout;
+        }
         syncA4PageGuide(page, true);
         syncDesignBandOverlay(
             page,
-            inferred,
+            layout,
             bandLabels(),
             bandsVisibleRef.current,
+            {
+                getLayout: () => bandLayoutRef.current,
+                setLayoutLive: (next) => { bandLayoutRef.current = next; },
+                onDragEnd: commitBandResize,
+            },
         );
-    }, [bandLabels]);
+    }, [bandLabels, commitBandResize]);
 
     const fitZoomToContainer = useCallback(() => {
         // Genişliğe sığdır: fatura önizleme alanını yatayda doldurur, dikeyde

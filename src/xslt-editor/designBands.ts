@@ -1,11 +1,12 @@
 /**
- * FastReport benzeri sayfa b�l�mleri:
- * Page Header � Master � Column Header � Detail � Sayfa sonu
+ * FastReport benzeri sayfa bölümleri:
+ * Page Header → Master → Column Header → Detail → Sayfa sonu
  *
- * Yaln?z edit�r �nizlemesi (yumu?ak boya + sol etiket). XSLT?ye yaz?lmaz.
- * - Page Header: QR / barkod alan?
- * - Column Header: kalem tablosu kolon ba?l??? (�R�N, M?KTAR?)
- * - Detail: kalem sat?rlar?
+ * Yalnız editör önizlemesi (yumuşak boya + sol etiket). XSLT'ye yazılmaz.
+ * - Page Header: QR / barkod alanı
+ * - Column Header: kalem tablosu kolon başlığı (ÜRÜN, MİKTAR…)
+ * - Detail: kalem satırları
+ * Bant sınırları sürükleyerek yükseklik ayarlanır; içerik sabit kalır.
  */
 
 export type DesignBandId =
@@ -15,16 +16,16 @@ export type DesignBandId =
     | 'detail'
     | 'footer';
 
-/** Bant s?n?rlar? (sayfa y�ksekli?i oran?, 0?1). */
+/** Bant sınırları (sayfa yüksekliği oranı, 0–1). */
 export type DesignBandLayout = {
     version: 2;
-    /** Page Header sonu (QR/barkod alan?n?n alt?). */
+    /** Page Header sonu (QR/barkod alanının altı). */
     pageHeaderEnd: number;
-    /** Master sonu = Column Header ba?lang?c? (kalem tablo ba?l??? �st�). */
+    /** Master sonu = Column Header başlangıcı. */
     masterEnd: number;
-    /** Column Header sonu = Detail ba?lang?c?. */
+    /** Column Header sonu = Detail başlangıcı. */
     columnHeaderEnd: number;
-    /** Detail sonu = Sayfa sonu ba?lang?c?. */
+    /** Detail sonu = Sayfa sonu başlangıcı. */
     detailEnd: number;
 };
 
@@ -59,14 +60,27 @@ export const BAND_ORDER: DesignBandId[] = [
 const storageKey = (designId?: number | string | null) =>
     `edxdocu:design-bands:v2:${designId ?? 'draft'}`;
 
-/** Eski v1 kay?tlar?n? da okur. */
+type StoredBandLayout = DesignBandLayout & { adjusted?: boolean };
+
+/** Kullanıcı sürükleyerek ayarladı mı? */
+export function isBandLayoutAdjusted(designId?: number | string | null): boolean {
+    try {
+        const raw = localStorage.getItem(storageKey(designId));
+        if (!raw) return false;
+        return !!(JSON.parse(raw) as StoredBandLayout).adjusted;
+    } catch {
+        return false;
+    }
+}
+
+/** Eski v1 kayıtlarını da okur. */
 export function loadBandLayout(designId?: number | string | null): DesignBandLayout {
     try {
         const raw = localStorage.getItem(storageKey(designId))
             ?? localStorage.getItem(`edxdocu:design-bands:v1:${designId ?? 'draft'}`)
             ?? localStorage.getItem(`edxdocu:design-bands:${designId ?? 'draft'}`);
         if (!raw) return { ...DEFAULT_BAND_LAYOUT };
-        const parsed = JSON.parse(raw) as Partial<DesignBandLayout> & { masterEnd?: number; detailEnd?: number };
+        const parsed = JSON.parse(raw) as Partial<StoredBandLayout>;
         if (parsed.version === 2 || parsed.pageHeaderEnd != null) {
             return clampBandLayout({
                 version: 2,
@@ -76,7 +90,6 @@ export function loadBandLayout(designId?: number | string | null): DesignBandLay
                 detailEnd: Number(parsed.detailEnd) || DEFAULT_BAND_LAYOUT.detailEnd,
             });
         }
-        // v1 ? yakla??k d�n�?�m
         const masterEnd = Number(parsed.masterEnd) || DEFAULT_BAND_LAYOUT.masterEnd;
         const detailEnd = Number(parsed.detailEnd) || DEFAULT_BAND_LAYOUT.detailEnd;
         return clampBandLayout({
@@ -91,13 +104,26 @@ export function loadBandLayout(designId?: number | string | null): DesignBandLay
     }
 }
 
-export function saveBandLayout(layout: DesignBandLayout, designId?: number | string | null): void {
+export function saveBandLayout(
+    layout: DesignBandLayout,
+    designId?: number | string | null,
+    adjusted = true,
+): void {
     try {
-        localStorage.setItem(storageKey(designId), JSON.stringify(clampBandLayout(layout)));
+        const payload: StoredBandLayout = { ...clampBandLayout(layout), adjusted };
+        localStorage.setItem(storageKey(designId), JSON.stringify(payload));
     } catch {
         /* ignore */
     }
 }
+
+export type BandEdge = 'pageHeaderEnd' | 'masterEnd' | 'columnHeaderEnd' | 'detailEnd';
+
+export type BandOverlayHandlers = {
+    getLayout: () => DesignBandLayout;
+    setLayoutLive: (layout: DesignBandLayout) => void;
+    onDragEnd: (layout: DesignBandLayout) => void;
+};
 
 export const BAND_OVERLAY_ID = '__xslt-design-bands';
 
@@ -226,7 +252,7 @@ const BAND_COLORS: Record<DesignBandId, { bg: string; accent: string }> = {
 const looksLikeProductHeader = (tr: HTMLTableRowElement) => {
     if (tr.querySelector('th')) return true;
     const tip = (tr.textContent || '').replace(/\s+/g, ' ');
-    const hits = [/�r�n|urun|item/i, /miktar|qty/i, /kdv|vat/i, /tutar|amount/i]
+    const hits = [/�r�n|urun|item/i, /miktar|qty/i, /kdv|vat/i, /tutar|amount/i]
         .filter((re) => re.test(tip)).length;
     return hits >= 2;
 };
@@ -242,7 +268,7 @@ const looksLikeProductDataRow = (tr: HTMLTableRowElement) => {
 const tipOf = (el: Element) =>
     `${el.getAttribute('data-xslt-obj') || ''} ${el.id || ''} ${el.className || ''} ${el.getAttribute('alt') || ''} ${el.getAttribute('title') || ''}`;
 
-/** QR / barkod / karekod aday? (sayfan?n �st b�lgesinde). */
+/** QR / barkod / karekod aday? (sayfan?n �st b�lgesinde). */
 const isQrOrBarcodeEl = (el: HTMLElement, pageR: DOMRect): boolean => {
     const r = el.getBoundingClientRect();
     if (r.width < 24 || r.height < 24) return false;
@@ -251,7 +277,7 @@ const isQrOrBarcodeEl = (el: HTMLElement, pageR: DOMRect): boolean => {
     if (/karekod|qrcode|qr-?code|\bqr\b|barcode|barkod/i.test(tip)) return true;
     const tag = el.tagName.toLowerCase();
     if (tag === 'canvas') return true;
-    // Yakla??k kare g�rsel (QR)
+    // Yakla??k kare g�rsel (QR)
     if ((tag === 'img' || tag === 'svg') && Math.abs(r.width - r.height) <= Math.max(r.width, r.height) * 0.35) {
         return r.width >= 48 && r.width <= 220;
     }
@@ -259,7 +285,7 @@ const isQrOrBarcodeEl = (el: HTMLElement, pageR: DOMRect): boolean => {
 };
 
 /**
- * Page Header alt s?n?r?: QR/barkod?u saran �st blok (sat?r / tablo / kutu).
+ * Page Header alt s?n?r?: QR/barkod?u saran �st blok (sat?r / tablo / kutu).
  */
 export function findPageHeaderBottomY(page: HTMLElement): number | null {
     const pageR = page.getBoundingClientRect();
@@ -273,7 +299,7 @@ export function findPageHeaderBottomY(page: HTMLElement): number | null {
     let bottom = pageR.top;
     for (const m of markers) {
         let block: HTMLElement = m;
-        // �st blok: tr ? table ? veya geni? absolute kutu
+        // �st blok: tr ? table ? veya geni? absolute kutu
         const tr = m.closest('tr') as HTMLElement | null;
         const table = m.closest('table') as HTMLElement | null;
         if (tr) block = tr;
@@ -379,7 +405,7 @@ export function inferBandLayoutFromPage(
         detailEnd = ratio(detailBottom);
     }
 
-    // Page Header, Master??n i�ine ta?mas?n
+    // Page Header, Master içine taşmasın
     pageHeaderEnd = Math.min(pageHeaderEnd, masterEnd - 0.02);
     if (pageHeaderEnd < 0.05) pageHeaderEnd = Math.min(0.14, masterEnd * 0.4);
 
@@ -392,19 +418,104 @@ export function inferBandLayoutFromPage(
     });
 }
 
-/** FastReport tarz? b�l�m katman? ? s�r�kleme yok. */
+type ActiveBandDrag = {
+    edge: BandEdge;
+    pageTop: number;
+    pageH: number;
+    pointerId: number;
+    handle: HTMLElement;
+};
+
+let activeDrag: ActiveBandDrag | null = null;
+let boundHandlers: BandOverlayHandlers | null = null;
+
+/** S�r�kleme s?ras?nda otomatik hizalamay? durdurmak i�in. */
+export function isDesignBandDragging(): boolean {
+    return !!activeDrag;
+}
+
+const EDGE_ACCENT: Record<BandEdge, string> = {
+    pageHeaderEnd: '#2563eb',
+    masterEnd: '#0284c7',
+    columnHeaderEnd: '#4f46e5',
+    detailEnd: '#059669',
+};
+
+const applyLayoutToLayers = (root: HTMLElement, layout: DesignBandLayout) => {
+    const { pageHeaderEnd, masterEnd, columnHeaderEnd, detailEnd } = clampBandLayout(layout);
+    const bands: { id: DesignBandId; top: number; height: number }[] = [
+        { id: 'pageHeader', top: 0, height: pageHeaderEnd },
+        { id: 'master', top: pageHeaderEnd, height: masterEnd - pageHeaderEnd },
+        { id: 'columnHeader', top: masterEnd, height: columnHeaderEnd - masterEnd },
+        { id: 'detail', top: columnHeaderEnd, height: detailEnd - columnHeaderEnd },
+        { id: 'footer', top: detailEnd, height: 1 - detailEnd },
+    ];
+    for (const b of bands) {
+        const el = root.querySelector(`[data-band="${b.id}"]`) as HTMLElement | null;
+        if (!el) continue;
+        el.style.top = `${(b.top * 100).toFixed(3)}%`;
+        el.style.height = `${(b.height * 100).toFixed(3)}%`;
+        el.style.display = b.height < 0.008 ? 'none' : '';
+    }
+    const ratios: Record<BandEdge, number> = {
+        pageHeaderEnd, masterEnd, columnHeaderEnd, detailEnd,
+    };
+    for (const edge of Object.keys(ratios) as BandEdge[]) {
+        const h = root.querySelector(`[data-band-handle="${edge}"]`) as HTMLElement | null;
+        if (h && (!activeDrag || activeDrag.edge !== edge)) {
+            h.style.top = `${(ratios[edge] * 100).toFixed(3)}%`;
+        }
+    }
+};
+
+const draftFromEdge = (cur: DesignBandLayout, edge: BandEdge, raw: number): DesignBandLayout => {
+    const next = { ...cur };
+    next[edge] = raw;
+    return clampBandLayout(next);
+};
+
+const onHandlePointerMove = (e: PointerEvent) => {
+    if (!activeDrag || !boundHandlers) return;
+    if (e.pointerId !== activeDrag.pointerId) return;
+    const raw = (e.clientY - activeDrag.pageTop) / activeDrag.pageH;
+    const draft = draftFromEdge(boundHandlers.getLayout(), activeDrag.edge, raw);
+    boundHandlers.setLayoutLive(draft);
+    activeDrag.handle.style.top = `${(draft[activeDrag.edge] * 100).toFixed(3)}%`;
+    const bandEl = activeDrag.handle.ownerDocument.getElementById(BAND_OVERLAY_ID);
+    if (bandEl) applyLayoutToLayers(bandEl, draft);
+    e.preventDefault();
+};
+
+const onHandlePointerUp = (e: PointerEvent) => {
+    if (!activeDrag || e.pointerId !== activeDrag.pointerId) return;
+    try { activeDrag.handle.releasePointerCapture(e.pointerId); } catch { /* */ }
+    activeDrag.handle.removeEventListener('pointermove', onHandlePointerMove);
+    activeDrag.handle.removeEventListener('pointerup', onHandlePointerUp);
+    activeDrag.handle.removeEventListener('pointercancel', onHandlePointerUp);
+    const handlers = boundHandlers;
+    activeDrag = null;
+    if (handlers) handlers.onDragEnd(handlers.getLayout());
+};
+
+/**
+ * FastReport bölüm katmanı + sınır tutamaçları (yükseklik ayarı).
+ * Fatura içeriğine dokunulmaz — yalnız görsel bant oranları.
+ */
 export function syncDesignBandOverlay(
     page: HTMLElement | null,
     layout: DesignBandLayout,
     labels: Record<DesignBandId, string>,
     visible: boolean,
+    handlers?: BandOverlayHandlers | null,
 ): void {
     const doc = page?.ownerDocument;
     let root = doc?.getElementById(BAND_OVERLAY_ID) as HTMLElement | null;
     if (!visible || !page || !doc) {
         root?.remove();
+        boundHandlers = null;
         return;
     }
+    if (handlers) boundHandlers = handlers;
 
     const pageCs = doc.defaultView?.getComputedStyle(page);
     if (pageCs && pageCs.position === 'static') page.style.position = 'relative';
@@ -418,7 +529,7 @@ export function syncDesignBandOverlay(
         page.appendChild(root);
     }
 
-    const { pageHeaderEnd, masterEnd, columnHeaderEnd, detailEnd } = clampBandLayout(layout);
+    const clamped = clampBandLayout(layout);
     root.style.cssText = [
         'position:absolute',
         'inset:0',
@@ -428,66 +539,144 @@ export function syncDesignBandOverlay(
         'font-family:system-ui,sans-serif',
     ].join(';');
 
-    root.innerHTML = '';
-    const bands: { id: DesignBandId; top: number; height: number }[] = [
-        { id: 'pageHeader', top: 0, height: pageHeaderEnd },
-        { id: 'master', top: pageHeaderEnd, height: masterEnd - pageHeaderEnd },
-        { id: 'columnHeader', top: masterEnd, height: columnHeaderEnd - masterEnd },
-        { id: 'detail', top: columnHeaderEnd, height: detailEnd - columnHeaderEnd },
-        { id: 'footer', top: detailEnd, height: 1 - detailEnd },
-    ];
+    if (!activeDrag) {
+        root.innerHTML = '';
+        const bands: { id: DesignBandId; top: number; height: number }[] = [
+            { id: 'pageHeader', top: 0, height: clamped.pageHeaderEnd },
+            { id: 'master', top: clamped.pageHeaderEnd, height: clamped.masterEnd - clamped.pageHeaderEnd },
+            { id: 'columnHeader', top: clamped.masterEnd, height: clamped.columnHeaderEnd - clamped.masterEnd },
+            { id: 'detail', top: clamped.columnHeaderEnd, height: clamped.detailEnd - clamped.columnHeaderEnd },
+            { id: 'footer', top: clamped.detailEnd, height: 1 - clamped.detailEnd },
+        ];
 
-    for (const b of bands) {
-        if (b.height < 0.008) continue; // �ok ince dilimleri �izme
-        const colors = BAND_COLORS[b.id];
-        const el = doc.createElement('div');
-        el.setAttribute('data-band', b.id);
-        el.style.cssText = [
-            'position:absolute',
-            `top:${(b.top * 100).toFixed(3)}%`,
-            `height:${(b.height * 100).toFixed(3)}%`,
-            'left:0',
-            'right:0',
-            `background:${colors.bg}`,
-            'box-sizing:border-box',
-            'pointer-events:none',
-            `border-top:1px solid ${colors.accent}33`,
-        ].join(';');
+        for (const b of bands) {
+            if (b.height < 0.008) continue;
+            const colors = BAND_COLORS[b.id];
+            const el = doc.createElement('div');
+            el.setAttribute('data-band', b.id);
+            el.style.cssText = [
+                'position:absolute',
+                `top:${(b.top * 100).toFixed(3)}%`,
+                `height:${(b.height * 100).toFixed(3)}%`,
+                'left:0',
+                'right:0',
+                `background:${colors.bg}`,
+                'box-sizing:border-box',
+                'pointer-events:none',
+                `border-top:1px solid ${colors.accent}33`,
+            ].join(';');
 
-        const rail = doc.createElement('div');
-        rail.style.cssText = [
-            'position:absolute',
-            'left:0',
-            'top:0',
-            'bottom:0',
-            'width:18px',
-            `background:${colors.accent}18`,
-            `border-right:2px solid ${colors.accent}55`,
-            'pointer-events:none',
-            'box-sizing:border-box',
-        ].join(';');
-        el.appendChild(rail);
+            const rail = doc.createElement('div');
+            rail.style.cssText = [
+                'position:absolute',
+                'left:0',
+                'top:0',
+                'bottom:0',
+                'width:18px',
+                `background:${colors.accent}18`,
+                `border-right:2px solid ${colors.accent}55`,
+                'pointer-events:none',
+                'box-sizing:border-box',
+            ].join(';');
+            el.appendChild(rail);
 
-        const tag = doc.createElement('span');
-        tag.textContent = labels[b.id];
-        tag.style.cssText = [
-            'position:absolute',
-            'top:4px',
-            'left:22px',
-            'padding:2px 7px',
-            'border-radius:3px',
-            'font:700 10px/14px system-ui,sans-serif',
-            'letter-spacing:0.35px',
-            'text-transform:uppercase',
-            `color:${colors.accent}`,
-            'background:rgba(255,255,255,0.9)',
-            `border:1px solid ${colors.accent}44`,
-            'pointer-events:none',
-            'user-select:none',
-            'opacity:0.92',
-            'white-space:nowrap',
-        ].join(';');
-        el.appendChild(tag);
-        root.appendChild(el);
+            const tag = doc.createElement('span');
+            tag.textContent = labels[b.id];
+            tag.style.cssText = [
+                'position:absolute',
+                'top:4px',
+                'left:22px',
+                'padding:2px 7px',
+                'border-radius:3px',
+                'font:700 10px/14px system-ui,sans-serif',
+                'letter-spacing:0.35px',
+                'text-transform:uppercase',
+                `color:${colors.accent}`,
+                'background:rgba(255,255,255,0.9)',
+                `border:1px solid ${colors.accent}44`,
+                'pointer-events:none',
+                'user-select:none',
+                'opacity:0.92',
+                'white-space:nowrap',
+            ].join(';');
+            el.appendChild(tag);
+            root.appendChild(el);
+        }
+
+        const edges: { edge: BandEdge; ratio: number; title: string }[] = [
+            { edge: 'pageHeaderEnd', ratio: clamped.pageHeaderEnd, title: labels.pageHeader },
+            { edge: 'masterEnd', ratio: clamped.masterEnd, title: labels.master },
+            { edge: 'columnHeaderEnd', ratio: clamped.columnHeaderEnd, title: labels.columnHeader },
+            { edge: 'detailEnd', ratio: clamped.detailEnd, title: labels.detail },
+        ];
+
+        for (const { edge, ratio, title } of edges) {
+            const accent = EDGE_ACCENT[edge];
+            const handle = doc.createElement('div');
+            handle.setAttribute('data-band-handle', edge);
+            handle.title = `${title} — sürükleyerek yüksekliği ayarla`;
+            handle.style.cssText = [
+                'position:absolute',
+                'left:0',
+                'right:0',
+                'height:14px',
+                'margin-top:-7px',
+                'cursor:row-resize',
+                'pointer-events:auto',
+                'touch-action:none',
+                'z-index:6',
+                'background:transparent',
+            ].join(';');
+            const line = doc.createElement('div');
+            line.style.cssText = [
+                'position:absolute',
+                'left:18px',
+                'right:8px',
+                'top:6px',
+                'height:2px',
+                `background:${accent}`,
+                'opacity:0.85',
+                'box-shadow:0 0 0 1px rgba(255,255,255,0.65)',
+                'pointer-events:none',
+            ].join(';');
+            const grip = doc.createElement('div');
+            grip.style.cssText = [
+                'position:absolute',
+                'left:50%',
+                'top:3px',
+                'transform:translateX(-50%)',
+                'width:36px',
+                'height:8px',
+                'border-radius:4px',
+                `background:${accent}`,
+                'box-shadow:0 1px 2px rgba(15,23,42,0.2)',
+                'pointer-events:none',
+            ].join(';');
+            handle.appendChild(line);
+            handle.appendChild(grip);
+            handle.style.top = `${(ratio * 100).toFixed(3)}%`;
+
+            handle.addEventListener('pointerdown', (ev: PointerEvent) => {
+                if (ev.button !== 0 || !boundHandlers || activeDrag) return;
+                const pr = page.getBoundingClientRect();
+                if (pr.height <= 0) return;
+                ev.preventDefault();
+                ev.stopPropagation();
+                activeDrag = {
+                    edge,
+                    pageTop: pr.top,
+                    pageH: pr.height,
+                    pointerId: ev.pointerId,
+                    handle,
+                };
+                try { handle.setPointerCapture(ev.pointerId); } catch { /* */ }
+                handle.addEventListener('pointermove', onHandlePointerMove);
+                handle.addEventListener('pointerup', onHandlePointerUp);
+                handle.addEventListener('pointercancel', onHandlePointerUp);
+            });
+            root.appendChild(handle);
+        }
+    } else {
+        applyLayoutToLayers(root, clamped);
     }
 }
