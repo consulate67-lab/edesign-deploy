@@ -186,7 +186,15 @@ export function stripBandTranslateYFromXslt(xslt: string): string {
     });
 }
 
-/** Sï¿½rï¿½klenen kenar?n kayd?raca?? Y aral??? (sonraki bant?n d???na ta?mas?n). */
+/** Kenar sï¿½rï¿½klenince hangi bantlar?n ï¿½yeleri birlikte kayar. */
+export const BANDS_SHIFTED_BY_EDGE: Record<BandEdge, DesignBandId[]> = {
+    pageHeaderEnd: ['master', 'columnHeader', 'detail', 'footer'],
+    masterEnd: ['columnHeader', 'detail', 'footer'],
+    columnHeaderEnd: ['detail', 'footer'],
+    detailEnd: ['footer'],
+};
+
+/** Sï¿½rï¿½klenen kenar?n kayd?raca?? Y aral??? (sonraki band?n d???na ta?mas?n). */
 export function shiftRangeForEdge(
     layout: DesignBandLayout,
     edge: BandEdge,
@@ -208,6 +216,22 @@ export function shiftRangeForEdge(
     }
 }
 
+const PREVIEW_BAND_ATTR = 'data-edesign-band';
+
+const bandIdFromEl = (el: HTMLElement, layout: DesignBandLayout, pageTop: number, pageH: number): DesignBandId => {
+    const marked = el.getAttribute(PREVIEW_BAND_ATTR) as DesignBandId | null;
+    if (marked && BAND_ORDER.includes(marked)) return marked;
+    const r = el.getBoundingClientRect();
+    const mid = (r.top + r.bottom) / 2;
+    const ratio = pageH > 0 ? (mid - pageTop) / pageH : 0;
+    const L = clampBandLayout(layout);
+    if (ratio < L.pageHeaderEnd) return 'pageHeader';
+    if (ratio < L.masterEnd) return 'master';
+    if (ratio < L.columnHeaderEnd) return 'columnHeader';
+    if (ratio < L.detailEnd) return 'detail';
+    return 'footer';
+};
+
 export function collectElementsBelowBand(
     root: HTMLElement,
     edgeClientY: number,
@@ -222,7 +246,6 @@ export function collectElementsBelowBand(
         if (el === root || isPageSizedWrapper(el, root)) return;
         const tag = el.tagName.toLowerCase();
         if (SKIP_TAGS.has(tag) || TABLE_PARTS.has(tag)) return;
-        if (el.closest('td, th')) return;
         const r = el.getBoundingClientRect();
         if (r.width < 1 || r.height < 1) return;
         if (r.top < edgeClientY - 0.5) return;
@@ -242,39 +265,84 @@ export function collectElementsBelowBand(
     return uniq.filter((el) => !uniq.some((o) => o !== el && o.contains(el)));
 }
 
+/**
+ * Bant kenarÄ± sÃ¼rÃ¼klenince kayacak hedefler:
+ * - Banda ait absolute objeler (Ã¼yelik attr veya Y konumundan)
+ * - Master / Page Header kenarÄ±nda kalem tablosu (margin-top; relative top yok)
+ * Tablo iskeleti position:relative yapÄ±lmaz (eski Detail kaymasÄ± hatasÄ±).
+ */
 export function snapshotBandShiftTargets(
     root: HTMLElement,
     edgeClientY: number,
     maxClientY: number = Number.POSITIVE_INFINITY,
     opts?: {
         edge?: BandEdge;
+        layout?: DesignBandLayout;
         isLineTable?: (table: HTMLTableElement) => boolean;
     },
 ): BandShiftSnapshot[] {
     const view = root.ownerDocument.defaultView;
     const out: BandShiftSnapshot[] = [];
-    // Column Header / Master kenar?: yaln?z görsel bant — tablo/ak?? kayd?r?lmaz
-    // (relative top kalem tablosunu Detail içine ta??y?p üst üste bindiriyordu).
-    if (opts?.edge === 'columnHeaderEnd' || opts?.edge === 'masterEnd') {
-        return out;
-    }
+    const seen = new Set<HTMLElement>();
+    const layout = clampBandLayout(opts?.layout ?? DEFAULT_BAND_LAYOUT);
+    const pageR = root.getBoundingClientRect();
+    const pageH = pageR.height || 1;
+    const shiftBands = opts?.edge ? new Set(BANDS_SHIFTED_BY_EDGE[opts.edge]) : null;
 
-    for (const el of collectElementsBelowBand(root, edgeClientY, maxClientY)) {
-        // Tablo iskeleti ve hücre asla bantla kaymaz.
-        if (el.closest('table')) continue;
+    const pushAbs = (el: HTMLElement) => {
+        if (seen.has(el)) return;
+        if (el.id === BAND_OVERLAY_ID || el.closest(`#${BAND_OVERLAY_ID}`)) return;
+        if (el.id === '__xslt-a4-guide' || el.closest('#__xslt-a4-guide')) return;
+        if (el === root || isPageSizedWrapper(el, root)) return;
+        const tag = el.tagName.toLowerCase();
+        if (SKIP_TAGS.has(tag) || TABLE_PARTS.has(tag)) return;
+        if (tag === 'table') return;
         const r = el.getBoundingClientRect();
+        if (r.width < 1 || r.height < 1) return;
+        if (shiftBands) {
+            const band = bandIdFromEl(el, layout, pageR.top, pageH);
+            if (!shiftBands.has(band)) return;
+        } else {
+            if (r.top < edgeClientY - 0.5) return;
+            if (Number.isFinite(maxClientY) && r.top >= maxClientY - 0.5) return;
+        }
+        const pos = el.style.position || view?.getComputedStyle(el).position || '';
+        if (pos !== 'absolute' && pos !== 'fixed') return;
         el.style.transform = (el.style.transform || '').replace(/translateY\s*\([^)]*\)\s*/gi, '').trim();
         if (!el.style.transform) el.style.removeProperty('transform');
         const top = parseFloat(el.style.top || '') || parseFloat(view?.getComputedStyle(el).top || '') || 0;
         const left = parseFloat(el.style.left || '') || parseFloat(view?.getComputedStyle(el).left || '') || 0;
+        seen.add(el);
         out.push({ el, kind: 'absolute', base: top, left, clientTop: r.top });
+    };
+
+    root.querySelectorAll<HTMLElement>('[data-xslt-obj]').forEach(pushAbs);
+    root.querySelectorAll<HTMLElement>('*').forEach((el) => {
+        const pos = el.style.position || view?.getComputedStyle(el).position || '';
+        if (pos === 'absolute' || pos === 'fixed') pushAbs(el);
+    });
+
+    if (opts?.edge === 'pageHeaderEnd' || opts?.edge === 'masterEnd') {
+        const table = findLineItemTableOnPage(root, opts.isLineTable);
+        if (table && !seen.has(table)) {
+            const mt = parseFloat(table.style.marginTop || '') || 0;
+            seen.add(table);
+            out.push({
+                el: table,
+                kind: 'margin',
+                base: mt,
+                left: 0,
+                clientTop: table.getBoundingClientRect().top,
+            });
+        }
     }
-    return out;
+
+    return out.filter((s) => !out.some((o) => o !== s && o.el.contains(s.el)));
 }
 
 /**
- * Bant sürüklemenin tabloya yazd??? position:relative + top kal?nt?s?n? temizler.
- * Ak?? düzenini (Column Header / Detail) geri getirir.
+ * Bant sï¿½rï¿½klemenin tabloya yazd??? position:relative + top kal?nt?s?n? temizler.
+ * Ak?? dï¿½zenini (Column Header / Detail) geri getirir.
  */
 export function stripBandRelativeFromFlow(root: ParentNode): number {
     let n = 0;
@@ -292,7 +360,7 @@ export function stripBandRelativeFromFlow(root: ParentNode): number {
     return n;
 }
 
-/** XSLT kayna??ndan tablo/ak?? üzerindeki bant relative top stillerini siler. */
+/** XSLT kayna??ndan tablo/ak?? ï¿½zerindeki bant relative top stillerini siler. */
 export function stripBandRelativeFromXslt(xslt: string): string {
     // class="lines|cards|bottom|vat|words|content" veya <table ... style="...position:relative;top:...">
     return xslt.replace(
@@ -356,7 +424,7 @@ const BAND_COLORS: Record<DesignBandId, { bg: string; accent: string }> = {
 const looksLikeProductHeader = (tr: HTMLTableRowElement) => {
     if (tr.querySelector('th')) return true;
     const tip = (tr.textContent || '').replace(/\s+/g, ' ');
-    const hits = [/ürün|urun|item|mal\s*hizmet/i, /miktar|qty|quantity/i, /kdv|vat|tax/i, /tutar|amount|price/i]
+    const hits = [/ï¿½rï¿½n|urun|item|mal\s*hizmet/i, /miktar|qty|quantity/i, /kdv|vat|tax/i, /tutar|amount|price/i]
         .filter((re) => re.test(tip)).length;
     return hits >= 2;
 };
@@ -779,7 +847,7 @@ export function syncDesignBandOverlay(
                 const startLayout = clampBandLayout(boundHandlers.getLayout());
                 const startRatio = startLayout[edge];
                 const { minY, maxY } = shiftRangeForEdge(startLayout, edge, pr.top, pr.height);
-                const snapOpts = { edge, isLineTable: boundHandlers.isLineTable };
+                const snapOpts = { edge, layout: startLayout, isLineTable: boundHandlers.isLineTable };
                 let snaps = snapshotBandShiftTargets(page, minY, maxY, snapOpts);
                 if (!snaps.length && page !== doc.body) {
                     snaps = snapshotBandShiftTargets(doc.body, minY, maxY, snapOpts);

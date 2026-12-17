@@ -160,6 +160,10 @@ export function assignPreviewBands(
 
     const lineTable = findLineItemTableOnPage(page, isLineTable);
 
+    const L = clampBandLayout(layout);
+    const colTop = pageR.top + pageH * L.masterEnd;
+    const colBottom = pageR.top + pageH * L.columnHeaderEnd;
+
     page.querySelectorAll<HTMLElement>('[data-xslt-obj]').forEach((el) => {
         const kind = el.getAttribute('data-obj-kind') || '';
         if (kind === 'karekod' || kind === 'barcode') {
@@ -168,8 +172,9 @@ export function assignPreviewBands(
         }
         if (lineTable && lineTable.contains(el)) {
             const th = el.closest('th');
-            const tr = el.closest('tr');
-            const isHead = !!th || (!!tr && tr === lineTable.rows[0]);
+            const tr = el.closest('tr') as HTMLTableRowElement | null;
+            const headRow = Array.from(lineTable.rows).find((r) => !!r.querySelector('th')) ?? lineTable.rows[0] ?? null;
+            const isHead = !!th || (!!tr && tr === headRow);
             mark(el, isHead ? 'columnHeader' : 'detail');
             return;
         }
@@ -190,7 +195,13 @@ export function assignPreviewBands(
             mark(el, 'master');
             return;
         }
-        const mid = (el.getBoundingClientRect().top + el.getBoundingClientRect().bottom) / 2;
+        // Kolon başlığı bandı Y aralığındaki serbest objeler → Column Header
+        const r = el.getBoundingClientRect();
+        const mid = (r.top + r.bottom) / 2;
+        if (mid >= colTop - 2 && mid <= colBottom + 2) {
+            mark(el, 'columnHeader');
+            return;
+        }
         mark(el, bandIdAtRatio(layout, (mid - pageR.top) / pageH));
     });
 

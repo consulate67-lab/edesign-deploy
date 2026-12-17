@@ -34,8 +34,14 @@ import {
     ArrowLeft, Save, Download, FileCode2,
     AlertCircle, AlertTriangle, Eye, RefreshCw, CheckCircle2, Sparkles, Search, ZoomIn, ZoomOut,
     PanelLeftClose, PanelLeftOpen, X, Lock, Undo2, Redo2,
-    Image as ImageIcon, Type, Table2, TextCursorInput, Calculator, Plus, Columns3, Wallpaper, QrCode, Barcode, BarChart3, ChartNoAxesGantt,
+    Image as ImageIcon, Type, Table2, TextCursorInput, Calculator, Plus, Columns3, Wallpaper, FileSliders, QrCode, Barcode, BarChart3, ChartNoAxesGantt,
 } from 'lucide-react';
+import { PagePropertiesDialog } from './PagePropertiesDialog';
+import {
+    loadPageProperties,
+    savePageProperties,
+    type PageProperties,
+} from './pageProperties';
 import { karekodSnippet, hasQrLibrary } from './karekod';
 import {
     barcodeSnippet, barcodeContent, barcodeAttrs, readBarcode, defaultBarcode, ensureBarcodeLibrary, hasBarcodeLibrary,
@@ -3252,6 +3258,11 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
     // Arka plan resmi (sayfa veya seçili çerçeve)
     const [bgOpen, setBgOpen] = useState(false);
     const [bgError, setBgError] = useState<string | null>(null);
+    const [pagePropsOpen, setPagePropsOpen] = useState(false);
+    const [pageProps, setPageProps] = useState<PageProperties>(() => loadPageProperties(bandStorageId));
+    useEffect(() => {
+        setPageProps(loadPageProperties(bandStorageId));
+    }, [bandStorageId]);
     const pageBg = useMemo(() => readPageBackground(xsltContent), [xsltContent]);
     /** patch.target === 'element' verilirse seçili öğe çerçeve olarak işaretlenir. */
     const applyBackground = useCallback((patch: Partial<PageBackground> | null) => {
@@ -4696,7 +4707,10 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
         saveBandLayout(layout, bandStorageId, true);
         setBandLayout(layout);
 
-        const deltaOf = (s: BandShiftSnapshot) => (parseFloat(s.el.style.top) || 0) - s.base;
+        const deltaOf = (s: BandShiftSnapshot) => {
+            if (s.kind === 'margin') return (parseFloat(s.el.style.marginTop) || 0) - s.base;
+            return (parseFloat(s.el.style.top) || 0) - s.base;
+        };
         const movedSnaps = snaps.filter((s) => Math.abs(deltaOf(s)) > 0.5);
         if (!movedSnaps.length) {
             setSaveMessage(
@@ -4711,17 +4725,30 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
         let next = stripBandRelativeFromXslt(stripBandTranslateYFromXslt(xsltContentRef.current));
         let moved = 0;
         for (const s of movedSnaps) {
-            // Tablo / relative akış asla XSLT’ye bant kayması olarak yazılmaz.
-            if (s.kind === 'relative' || s.kind === 'margin' || s.el.closest('table')) {
-                if (s.el.style.position === 'relative' || s.el.style.position === 'absolute') {
-                    s.el.style.removeProperty('top');
-                    s.el.style.removeProperty('left');
-                    s.el.style.removeProperty('position');
-                }
+            // Relative top asla XSLT’ye yazılmaz (eski Detail kayması).
+            if (s.kind === 'relative') {
+                s.el.style.removeProperty('top');
+                s.el.style.removeProperty('left');
+                s.el.style.removeProperty('position');
                 continue;
             }
             const loc = locatorOfBandEl(s.el);
             if (!loc) continue;
+            if (s.kind === 'margin') {
+                // Kalem tablosu: yalnız margin-top (position:relative+top yok).
+                const mt = formatLength(parseFloat(s.el.style.marginTop) || 0, 'px');
+                s.el.style.marginTop = mt;
+                const tag = resolveSourceTag(next, loc);
+                if (tag) {
+                    next = setTagStyleProperty(next, tag, 'margin-top', mt);
+                    moved += 1;
+                }
+                continue;
+            }
+            // Tablo iskeleti absolute yapılmaz.
+            if (/^(table|thead|tbody|tfoot|tr|td|th|caption|colgroup|col)$/i.test(s.el.tagName)) {
+                continue;
+            }
             const left = formatLength(parseFloat(s.el.style.left) || s.left, 'px');
             const top = formatLength(parseFloat(s.el.style.top) || s.base, 'px');
             if (s.el.style.position !== 'absolute' && s.el.style.position !== 'fixed') {
@@ -6648,6 +6675,23 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
                             <Wallpaper size={22} />
                             {t('editor.background.title')}
                         </button>
+                        <button
+                            type="button"
+                            data-page-props-toggle
+                            onClick={() => setPagePropsOpen(true)}
+                            title={t('editor.pageProps.hint')}
+                            style={{
+                                display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '4px',
+                                width: '68px', height: '56px',
+                                background: pagePropsOpen ? 'rgba(14, 165, 233, 0.12)' : '#f3f5ff',
+                                border: `1px solid ${pagePropsOpen ? '#0284c7' : '#7dd3fc55'}`,
+                                borderRadius: '8px', color: '#0369a1', fontSize: '10px', fontWeight: 700, fontFamily: 'inherit',
+                                cursor: 'pointer', lineHeight: 1.15, textAlign: 'center', padding: '4px',
+                            }}
+                        >
+                            <FileSliders size={20} />
+                            {t('editor.pageProps.title')}
+                        </button>
                         <div style={{ marginLeft: 'auto', display: 'flex', flexDirection: 'column', gap: '3px', minWidth: '190px' }}>
                             <select
                                 data-insert-mode
@@ -8254,6 +8298,18 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
                     })()}
                 </div>
             </div>
+            {pagePropsOpen && (
+                <PagePropertiesDialog
+                    value={pageProps}
+                    onClose={() => setPagePropsOpen(false)}
+                    onSave={(next) => {
+                        setPageProps(next);
+                        savePageProperties(next, bandStorageId);
+                        setPagePropsOpen(false);
+                        setSaveMessage(`📄 ${t('editor.pageProps.saved')}`);
+                    }}
+                />
+            )}
         </div>
     );
 };
