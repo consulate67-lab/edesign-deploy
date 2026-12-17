@@ -122,7 +122,9 @@ export type BandEdge = 'pageHeaderEnd' | 'masterEnd' | 'columnHeaderEnd' | 'deta
 export type BandOverlayHandlers = {
     getLayout: () => DesignBandLayout;
     setLayoutLive: (layout: DesignBandLayout) => void;
-    onDragEnd: (layout: DesignBandLayout) => void;
+    /** Sürükleme bitince oranlar + kayan objeler (XSLT’ye yaz?l?r). */
+    onDragEnd: (layout: DesignBandLayout, snaps: BandShiftSnapshot[]) => void;
+    scaleOf: (el: HTMLElement) => number;
 };
 
 export const BAND_OVERLAY_ID = '__xslt-design-bands';
@@ -422,6 +424,8 @@ type ActiveBandDrag = {
     edge: BandEdge;
     pageTop: number;
     pageH: number;
+    startRatio: number;
+    snaps: BandShiftSnapshot[];
     pointerId: number;
     handle: HTMLElement;
 };
@@ -429,7 +433,7 @@ type ActiveBandDrag = {
 let activeDrag: ActiveBandDrag | null = null;
 let boundHandlers: BandOverlayHandlers | null = null;
 
-/** Sï¿½rï¿½kleme s?ras?nda otomatik hizalamay? durdurmak iï¿½in. */
+/** Sürükleme s?ras?nda otomatik hizalamay? durdurmak için. */
 export function isDesignBandDragging(): boolean {
     return !!activeDrag;
 }
@@ -474,13 +478,23 @@ const draftFromEdge = (cur: DesignBandLayout, edge: BandEdge, raw: number): Desi
     return clampBandLayout(next);
 };
 
+const finishDrag = () => {
+    const d = activeDrag;
+    activeDrag = null;
+    if (!d || !boundHandlers) return;
+    boundHandlers.onDragEnd(boundHandlers.getLayout(), d.snaps);
+};
+
 const onHandlePointerMove = (e: PointerEvent) => {
     if (!activeDrag || !boundHandlers) return;
     if (e.pointerId !== activeDrag.pointerId) return;
     const raw = (e.clientY - activeDrag.pageTop) / activeDrag.pageH;
     const draft = draftFromEdge(boundHandlers.getLayout(), activeDrag.edge, raw);
+    const ratio = draft[activeDrag.edge];
+    const deltaClient = (ratio - activeDrag.startRatio) * activeDrag.pageH;
+    applyBandShiftDelta(activeDrag.snaps, deltaClient, boundHandlers.scaleOf);
     boundHandlers.setLayoutLive(draft);
-    activeDrag.handle.style.top = `${(draft[activeDrag.edge] * 100).toFixed(3)}%`;
+    activeDrag.handle.style.top = `${(ratio * 100).toFixed(3)}%`;
     const bandEl = activeDrag.handle.ownerDocument.getElementById(BAND_OVERLAY_ID);
     if (bandEl) applyLayoutToLayers(bandEl, draft);
     e.preventDefault();
@@ -492,14 +506,12 @@ const onHandlePointerUp = (e: PointerEvent) => {
     activeDrag.handle.removeEventListener('pointermove', onHandlePointerMove);
     activeDrag.handle.removeEventListener('pointerup', onHandlePointerUp);
     activeDrag.handle.removeEventListener('pointercancel', onHandlePointerUp);
-    const handlers = boundHandlers;
-    activeDrag = null;
-    if (handlers) handlers.onDragEnd(handlers.getLayout());
+    finishDrag();
 };
 
 /**
- * FastReport bÃ¶lÃ¼m katmanÄ± + sÄ±nÄ±r tutamaÃ§larÄ± (yÃ¼kseklik ayarÄ±).
- * Fatura iÃ§eriÄŸine dokunulmaz â€” yalnÄ±z gÃ¶rsel bant oranlarÄ±.
+ * FastReport bölüm katman? + s?n?r tutamaçlar?.
+ * S?n?r sürüklenince çizginin alt?ndaki serbest (absolute) objeler birlikte kayar.
  */
 export function syncDesignBandOverlay(
     page: HTMLElement | null,
@@ -614,7 +626,7 @@ export function syncDesignBandOverlay(
             const accent = EDGE_ACCENT[edge];
             const handle = doc.createElement('div');
             handle.setAttribute('data-band-handle', edge);
-            handle.title = `${title} â€” sÃ¼rÃ¼kleyerek yÃ¼ksekliÄŸi ayarla`;
+            handle.title = `${title} — sürükleyince alttaki objeler birlikte kayar`;
             handle.style.cssText = [
                 'position:absolute',
                 'left:0',
@@ -662,10 +674,18 @@ export function syncDesignBandOverlay(
                 if (pr.height <= 0) return;
                 ev.preventDefault();
                 ev.stopPropagation();
+                const startRatio = clampBandLayout(boundHandlers.getLayout())[edge];
+                const edgeY = pr.top + startRatio * pr.height;
+                let snaps = snapshotBandShiftTargets(page, edgeY);
+                if (!snaps.length && page !== doc.body) {
+                    snaps = snapshotBandShiftTargets(doc.body, edgeY);
+                }
                 activeDrag = {
                     edge,
                     pageTop: pr.top,
                     pageH: pr.height,
+                    startRatio,
+                    snaps,
                     pointerId: ev.pointerId,
                     handle,
                 };

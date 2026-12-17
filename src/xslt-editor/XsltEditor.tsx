@@ -108,6 +108,7 @@ import {
     saveBandLayout,
     stripBandTranslateYFromXslt, stripBrokenBandTransforms,
     syncDesignBandOverlay,
+    type BandShiftSnapshot,
     type DesignBandId, type DesignBandLayout,
 } from './designBands';
 import { tableHasLineRows } from './utils/tableRows';
@@ -4661,13 +4662,75 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
 
     persistLiveLayoutToXsltRef.current = persistLiveLayoutToXslt;
 
-    const commitBandResize = useCallback((layout: DesignBandLayout) => {
+    const locatorOfBandEl = useCallback((el: HTMLElement): PreviewLocator | null => {
+        const doc = el.ownerDocument;
+        const objId = el.getAttribute('data-xslt-obj');
+        if (objId) return { kind: 'obj', id: objId };
+        const ri = el.getAttribute('data-render-index');
+        if (ri != null && ri !== '' && !Number.isNaN(Number(ri))) return { kind: 'bind', index: Number(ri) };
+        let node: HTMLElement | null = el;
+        while (node && node !== doc.body) {
+            const xsrc = node.getAttribute('data-xsrc');
+            if (xsrc != null && xsrc !== '' && !Number.isNaN(Number(xsrc))) {
+                const same = doc.querySelectorAll(`[data-xsrc="${xsrc}"]`);
+                const nth = Math.max(0, Array.from(same).indexOf(node));
+                return { kind: 'el', ordinal: Number(xsrc), nth };
+            }
+            node = node.parentElement;
+        }
+        return null;
+    }, []);
+
+    /** Bant sınırı sürüklenince: oranları sakla + alttaki absolute objeleri XSLT’ye yaz. */
+    const commitBandShift = useCallback((layout: DesignBandLayout, snaps: BandShiftSnapshot[]) => {
         bandAdjustedRef.current = true;
         bandLayoutRef.current = layout;
         saveBandLayout(layout, bandStorageId, true);
         setBandLayout(layout);
-        setSaveMessage(i18n.t('editor.bands.heightAdjusted'));
-    }, [bandStorageId]);
+
+        const deltaOf = (s: BandShiftSnapshot) => (parseFloat(s.el.style.top) || 0) - s.base;
+        const movedSnaps = snaps.filter((s) => Math.abs(deltaOf(s)) > 0.5);
+        if (!movedSnaps.length) {
+            setSaveMessage(
+                snaps.length
+                    ? i18n.t('editor.bands.heightAdjusted')
+                    : `⚠ ${i18n.t('editor.bands.noneBelow')}`,
+            );
+            return;
+        }
+
+        flushSourceEdits();
+        let next = stripBandTranslateYFromXslt(xsltContentRef.current);
+        let moved = 0;
+        for (const s of movedSnaps) {
+            const loc = locatorOfBandEl(s.el);
+            if (!loc) continue;
+            const left = formatLength(parseFloat(s.el.style.left) || s.left, 'px');
+            const top = formatLength(parseFloat(s.el.style.top) || s.base, 'px');
+            if (s.el.style.position !== 'absolute' && s.el.style.position !== 'fixed') {
+                s.el.style.position = 'absolute';
+            }
+            s.el.style.left = left;
+            s.el.style.top = top;
+            for (const [prop, v] of [['position', 'absolute'], ['left', left], ['top', top]] as const) {
+                const tag = resolveSourceTag(next, loc);
+                if (!tag) break;
+                next = setTagStyleProperty(next, tag, prop, v);
+            }
+            moved += 1;
+        }
+        if (next !== xsltContentRef.current) {
+            xsltContentRef.current = next;
+            editKeyRef.current = `band-shift:${Date.now()}`;
+            setXsltContent(next);
+        }
+        if (moved > 0) {
+            setSaveMessage(`↕ ${i18n.t('editor.bands.shifted', { count: moved })}`);
+            setPositionRev((r) => r + 1);
+        } else {
+            setSaveMessage(i18n.t('editor.bands.heightAdjusted'));
+        }
+    }, [bandStorageId, flushSourceEdits, locatorOfBandEl, resolveSourceTag]);
 
     const refreshBandOverlay = useCallback(() => {
         const doc = iframeRef.current?.contentDocument;
@@ -4691,10 +4754,11 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
             {
                 getLayout: () => bandLayoutRef.current,
                 setLayoutLive: (next) => { bandLayoutRef.current = next; },
-                onDragEnd: commitBandResize,
+                onDragEnd: commitBandShift,
+                scaleOf: clientScale,
             },
         );
-    }, [bandLabels, commitBandResize]);
+    }, [bandLabels, commitBandShift]);
 
     const fitZoomToContainer = useCallback(() => {
         // Genişliğe sığdır: fatura önizleme alanını yatayda doldurur, dikeyde
