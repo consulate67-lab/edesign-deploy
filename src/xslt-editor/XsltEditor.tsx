@@ -1202,7 +1202,9 @@ const isPageCandidate = (n: Element): n is HTMLElement =>
  * Belgenin sayfa kutusu (ör. ortalanmış 210 mm'lik div). Mutlak konum buna
  * göre yazılır: body'ye göre yazılırsa ortalanmış sayfada pencere / kâğıt
  * genişliği değişince obje sayfadan kayar. Tam genişlikli sarmalayıcının
- * içindeki daha dar ve neredeyse aynı yükseklikteki kutuya inilir.
+ * içindeki daha dar ve neredeyse aynı yükseklikteki kutuya inilir — ama
+ * çocuk üstten (logo / Page Header) kopuksa inilmez; turuncu sayfa seçimi
+ * ekranın en başından başlamalıdır.
  */
 function pageRootOf(doc: Document): HTMLElement | null {
     const body = doc.body;
@@ -1217,12 +1219,34 @@ function pageRootOf(doc: Document): HTMLElement | null {
         const inner = Array.from(best.children).find((c): c is HTMLElement => {
             if (!isPageCandidate(c)) return false;
             const r = c.getBoundingClientRect();
+            // Üstte logo/QR bırakan iç .page'e inme — Page Header dışarıda kalır.
+            if (r.top > outer.top + 16) return false;
             return r.width < outer.width - 2 && r.height >= outer.height * 0.8;
         });
         if (!inner) break;
         best = inner;
     }
     return best && area(best) > 0 ? best : null;
+}
+
+/** İçteki .page logo/Page Header'ı dışarıda bırakıyorsa tam sayfa köküne yükselt. */
+function preferFullPageRoot(el: HTMLElement): HTMLElement {
+    const page = pageRootOf(el.ownerDocument);
+    if (!page || page === el || !page.contains(el)) return el;
+    const er = el.getBoundingClientRect();
+    const pr = page.getBoundingClientRect();
+    if (er.top <= pr.top + 16) return el;
+    const pageLike = el.classList.contains('page')
+        || /\bpage\b/i.test(el.className)
+        || (isPageCandidate(el) && er.width >= pr.width * 0.85);
+    return pageLike ? page : el;
+}
+
+function locatorForDataXsrcEl(el: HTMLElement): { kind: 'el'; ordinal: number; nth: number } | null {
+    const ordinal = Number(el.getAttribute('data-xsrc'));
+    if (!Number.isInteger(ordinal)) return null;
+    const same = Array.from(el.ownerDocument.querySelectorAll(`[data-xsrc="${ordinal}"]`));
+    return { kind: 'el', ordinal, nth: Math.max(0, same.indexOf(el)) };
 }
 
 /** Sayfanın dışında (body'nin doğrudan çocuğu) duran eklenmiş obje. */
@@ -3730,30 +3754,45 @@ export const XSLTEditor: React.FC<XsltEditorProps> = ({
 
     const openSelection = useCallback((binding: XsltBinding | null, element: HTMLElement | null, locator: PreviewLocator | null, additive = false) => {
         flushSourceEdits();
+        // İç .page logo/Page Header üstünü kesiyorsa turuncu çerçeveyi tam sayfaya al.
+        let el = element;
+        let loc = locator;
+        let bind = binding;
+        if (el && (!bind || loc?.kind === 'el')) {
+            const full = preferFullPageRoot(el);
+            if (full !== el) {
+                const fullLoc = locatorForDataXsrcEl(full);
+                if (fullLoc) {
+                    el = full;
+                    loc = fullLoc;
+                    bind = null;
+                }
+            }
+        }
         if (!additive) {
-            setMultiLocators(locator ? [locator] : []);
-        } else if (locator) {
+            setMultiLocators(loc ? [loc] : []);
+        } else if (loc) {
             setMultiLocators((prev) => {
                 const primary = selectedObjectRef.current?.locator;
                 let base = prev.length ? [...prev] : (primary ? [primary] : []);
                 if (primary && !base.some((p) => sameLocator(p, primary))) base = [primary, ...base];
-                if (base.some((p) => sameLocator(p, locator))) return base.filter((p) => !sameLocator(p, locator));
-                return [...base, locator];
+                if (base.some((p) => sameLocator(p, loc))) return base.filter((p) => !sameLocator(p, loc));
+                return [...base, loc];
             });
         }
         selectionIdRef.current += 1;
-        setSelectedObject({ id: selectionIdRef.current, binding, element, locator });
+        setSelectedObject({ id: selectionIdRef.current, binding: bind, element: el, locator: loc });
         let draftValue = '';
         let attrName: string | undefined;
-        if (binding?.kind === 'static') {
-            draftValue = binding.xpath.replace(/^static:\s*/, '');
-        } else if (binding?.kind === 'element') {
+        if (bind?.kind === 'static') {
+            draftValue = bind.xpath.replace(/^static:\s*/, '');
+        } else if (bind?.kind === 'element') {
             // xpath formatı: <xsl:if test="..."> → test="..." parçasını al
-            const m = binding.xpath.match(/(\w+)="([^"]*)"/);
+            const m = bind.xpath.match(/(\w+)="([^"]*)"/);
             if (m) { attrName = m[1]; draftValue = m[2]; }
             else { attrName = 'select'; draftValue = ''; }
-        } else if (binding) {
-            draftValue = binding.xpath;
+        } else if (bind) {
+            draftValue = bind.xpath;
             attrName = 'select';
         }
         const draft: Record<string, string> = { value: draftValue };
