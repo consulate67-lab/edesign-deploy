@@ -185,11 +185,13 @@ const editor = {
         toggle: 'Bölümler',
         toggleHint: 'FastReport bölümleri. Sınır çizgilerini sürükleyerek alan yüksekliklerini ayarlayın; fatura içeriği kaymaz.',
         catalogHint: 'Page Header = QR/barkod; Column Header = kolon başlığı; Detail = satırlar. Her sınır yalnız kendi alt bandındaki objeleri kaydırır (Column Header sayfa sonu toplamlarını çekmez). Kesikli kutu A4 sınırıdır.',
+        pilotCatalogHint: 'Pilot (Mağaza Satış): alanlar Page Header · Master · Column Header · Detail · Sayfa sonu gruplarında. Obje serbest sürüklenir; bırakınca bant güncellenir. Bant üyeliği yalnız editörde tutulur.',
         shifted: '{{count}} obje bantla birlikte kaydırıldı.',
         noneBelow: 'Bu sınırın altında kaydırılacak obje/tablo yok.',
         rowHeightSynced: 'Bölüm görünümü güncellendi.',
         heightAdjusted: 'Bölüm yüksekliği güncellendi.',
         cleanedTransforms: 'Bozuk bant kaydırma (translateY) kalıntıları temizlendi; kolon hizası düzeltilmeli.',
+        pilotReady: 'Bant pilotu hazır: katalog gruplandı, önizleme bantları atandı.',
     },
     preview: {
         unknownError: 'Bilinmeyen render hatası',

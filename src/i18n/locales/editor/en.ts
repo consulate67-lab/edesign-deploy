@@ -187,11 +187,13 @@ const editor: typeof tr = {
         toggle: 'Sections',
         toggleHint: 'FastReport sections. Drag the boundary lines to resize band heights; invoice content stays put.',
         catalogHint: 'Page Header = QR/barcode; Column Header = column titles; Detail = rows. Each edge only shifts objects in the band below it (Column Header does not pull page-end totals). Dashed box is the A4 boundary.',
+        pilotCatalogHint: 'Pilot (Store Sales): fields grouped by Page Header · Master · Column Header · Detail · Page footer. Drag freely; band updates on drop. Band membership is editor-only.',
         shifted: '{{count}} object(s) shifted with the band.',
         noneBelow: 'No objects/tables below this edge to shift.',
         rowHeightSynced: 'Section view updated.',
         heightAdjusted: 'Band height updated.',
         cleanedTransforms: 'Broken band-shift (translateY) leftovers were cleaned; column alignment should recover.',
+        pilotReady: 'Band pilot ready: catalog grouped, preview bands assigned.',
     },
     preview: {
         unknownError: 'Unknown render error',

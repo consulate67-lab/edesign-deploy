@@ -187,11 +187,13 @@ const editor: typeof tr = {
         toggle: 'Полосы',
         toggleHint: 'Показать/скрыть полосы. Перетаскивание сдвигает объекты ниже.',
         catalogHint: 'Полосы — только помощь по размещению; любое поле в любой полосе.',
+        pilotCatalogHint: 'Pilot: fields grouped by Page Header · Master · Column Header · Detail · Page footer.',
         shifted: '{{count}} объект(ов) сдвинуто вместе с полосой.',
         noneBelow: 'No objects below the divider to shift.',
         rowHeightSynced: 'Detail band → line-item row height updated.',
         heightAdjusted: 'Band height updated.',
         cleanedTransforms: 'Broken band-shift transforms were cleaned.',
+        pilotReady: 'Band pilot ready.',
     },
     preview: {
         unknownError: 'Неизвестная ошибка отрисовки',

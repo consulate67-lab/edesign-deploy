@@ -122,10 +122,10 @@ export type BandEdge = 'pageHeaderEnd' | 'masterEnd' | 'columnHeaderEnd' | 'deta
 export type BandOverlayHandlers = {
     getLayout: () => DesignBandLayout;
     setLayoutLive: (layout: DesignBandLayout) => void;
-    /** Sürükleme bitince oranlar + kayan objeler (XSLT’ye yaz?l?r). */
+    /** Sï¿½rï¿½kleme bitince oranlar + kayan objeler (XSLTï¿½ye yaz?l?r). */
     onDragEnd: (layout: DesignBandLayout, snaps: BandShiftSnapshot[]) => void;
     scaleOf: (el: HTMLElement) => number;
-    /** Kalem tablosunu tan?mak için (Column Header / Master kayd?rmas?). */
+    /** Kalem tablosunu tan?mak iï¿½in (Column Header / Master kayd?rmas?). */
     isLineTable?: (table: HTMLTableElement) => boolean;
 };
 
@@ -186,7 +186,7 @@ export function stripBandTranslateYFromXslt(xslt: string): string {
     });
 }
 
-/** Sürüklenen kenar?n kayd?raca?? Y aral??? (sonraki bant?n d???na ta?mas?n). */
+/** Sï¿½rï¿½klenen kenar?n kayd?raca?? Y aral??? (sonraki bant?n d???na ta?mas?n). */
 export function shiftRangeForEdge(
     layout: DesignBandLayout,
     edge: BandEdge,
@@ -201,7 +201,7 @@ export function shiftRangeForEdge(
         case 'masterEnd':
             return { minY: y(cur.masterEnd), maxY: Number.POSITIVE_INFINITY };
         case 'columnHeaderEnd':
-            // Yaln?z Detail — Sayfa sonu toplamlar?n? Column Header çekmesin.
+            // Yaln?z Detail ï¿½ Sayfa sonu toplamlar?n? Column Header ï¿½ekmesin.
             return { minY: y(cur.columnHeaderEnd), maxY: y(cur.detailEnd) };
         case 'detailEnd':
             return { minY: y(cur.detailEnd), maxY: Number.POSITIVE_INFINITY };
@@ -498,7 +498,7 @@ type ActiveBandDrag = {
 let activeDrag: ActiveBandDrag | null = null;
 let boundHandlers: BandOverlayHandlers | null = null;
 
-/** Sürükleme s?ras?nda otomatik hizalamay? durdurmak için. */
+/** Sï¿½rï¿½kleme s?ras?nda otomatik hizalamay? durdurmak iï¿½in. */
 export function isDesignBandDragging(): boolean {
     return !!activeDrag;
 }
@@ -575,8 +575,8 @@ const onHandlePointerUp = (e: PointerEvent) => {
 };
 
 /**
- * FastReport bölüm katman? + s?n?r tutamaçlar?.
- * S?n?r sürüklenince çizginin alt?ndaki serbest (absolute) objeler birlikte kayar.
+ * FastReport bï¿½lï¿½m katman? + s?n?r tutamaï¿½lar?.
+ * S?n?r sï¿½rï¿½klenince ï¿½izginin alt?ndaki serbest (absolute) objeler birlikte kayar.
  */
 export function syncDesignBandOverlay(
     page: HTMLElement | null,
@@ -691,7 +691,7 @@ export function syncDesignBandOverlay(
             const accent = EDGE_ACCENT[edge];
             const handle = doc.createElement('div');
             handle.setAttribute('data-band-handle', edge);
-            handle.title = `${title} — sürükleyince alttaki objeler birlikte kayar`;
+            handle.title = `${title} ï¿½ sï¿½rï¿½kleyince alttaki objeler birlikte kayar`;
             handle.style.cssText = [
                 'position:absolute',
                 'left:0',

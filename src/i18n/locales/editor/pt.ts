@@ -187,11 +187,13 @@ const editor: typeof tr = {
         toggle: 'Faixas',
         toggleHint: 'Mostrar/ocultar faixas. Arrastar move os objetos abaixo.',
         catalogHint: 'Faixas são só ajuda de layout; qualquer campo pode ir em qualquer faixa.',
+        pilotCatalogHint: 'Pilot: fields grouped by Page Header · Master · Column Header · Detail · Page footer.',
         shifted: '{{count}} objeto(s) reposicionado(s) com a faixa.',
         noneBelow: 'No objects below the divider to shift.',
         rowHeightSynced: 'Detail band → line-item row height updated.',
         heightAdjusted: 'Band height updated.',
         cleanedTransforms: 'Broken band-shift transforms were cleaned.',
+        pilotReady: 'Band pilot ready.',
     },
     preview: {
         unknownError: 'Erro de renderização desconhecido',

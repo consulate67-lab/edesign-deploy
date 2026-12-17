@@ -187,11 +187,13 @@ const editor: typeof tr = {
         toggle: 'Bandes',
         toggleHint: 'Afficher/masquer les bandes. Faire glisser déplace les objets en dessous.',
         catalogHint: 'Les bandes aident seulement au placement ; tout champ peut aller dans toute bande.',
+        pilotCatalogHint: 'Pilot: fields grouped by Page Header · Master · Column Header · Detail · Page footer.',
         shifted: '{{count}} objet(s) repositionné(s) avec la bande.',
         noneBelow: 'No objects below the divider to shift.',
         rowHeightSynced: 'Detail band → line-item row height updated.',
         heightAdjusted: 'Band height updated.',
         cleanedTransforms: 'Broken band-shift transforms were cleaned.',
+        pilotReady: 'Band pilot ready.',
     },
     preview: {
         unknownError: 'Erreur de rendu inconnue',

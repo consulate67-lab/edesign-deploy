@@ -187,11 +187,13 @@ const editor: typeof tr = {
         toggle: 'Bänder',
         toggleHint: 'Design-Bänder ein-/ausblenden. Ziehen verschiebt darunter liegende Objekte.',
         catalogHint: 'Bänder sind nur Layout-Hilfe; jedes Feld kann in jedes Band.',
+        pilotCatalogHint: 'Pilot: fields grouped by Page Header · Master · Column Header · Detail · Page footer.',
         shifted: '{{count}} Objekt(e) mit dem Band verschoben.',
         noneBelow: 'No objects below the divider to shift.',
         rowHeightSynced: 'Detail band → line-item row height updated.',
         heightAdjusted: 'Band height updated.',
         cleanedTransforms: 'Broken band-shift transforms were cleaned.',
+        pilotReady: 'Band pilot ready.',
     },
     preview: {
         unknownError: 'Unbekannter Darstellungsfehler',

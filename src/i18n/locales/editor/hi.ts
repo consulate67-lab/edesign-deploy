@@ -187,11 +187,13 @@ const editor: typeof tr = {
         toggle: 'बैंड',
         toggleHint: 'डिज़ाइन बैंड दिखाएँ/छिपाएँ। खींचने पर नीचे की वस्तुएँ साथ चलती हैं।',
         catalogHint: 'बैंड केवल लेआउट सहायता हैं; कोई भी फ़ील्ड किसी भी बैंड में जा सकती है।',
+        pilotCatalogHint: 'Pilot: fields grouped by Page Header · Master · Column Header · Detail · Page footer.',
         shifted: 'बैंड के साथ {{count}} ऑब्जेक्ट स्थानांतरित।',
         noneBelow: 'No objects below the divider to shift.',
         rowHeightSynced: 'Detail band → line-item row height updated.',
         heightAdjusted: 'Band height updated.',
         cleanedTransforms: 'Broken band-shift transforms were cleaned.',
+        pilotReady: 'Band pilot ready.',
     },
     preview: {
         unknownError: 'अज्ञात रेंडर त्रुटि',
